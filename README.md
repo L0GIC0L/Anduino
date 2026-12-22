@@ -174,3 +174,12 @@ talloc (LGPL-3.0), libandroid-shmem (BSD-3-Clause), sora-editor (LGPL-2.1),
 usb-serial-for-android (MIT), VS Code C++ grammar and Dark+/Light+ themes via
 tm-grammars/tm-themes (MIT). Downloaded at runtime, not bundled: Ubuntu packages,
 arduino-cli (GPL-3.0), board cores and libraries under their own licences.
+
+## SmartDial
+
+ESP32-S3 desk dial: AS5600 magnetic encoder, 3 buttons, 2.13" e-ink (GDEY0213B74),
+USB HID (hi-res wheel, keyboard, media keys) and Home Assistant light/sensor control.
+
+1. Copy `SmartDial/secrets.h.example` to `SmartDial/secrets.h` and fill it in.
+2. Install libraries: **GxEPD2** (pulls in Adafruit GFX + BusIO).
+3. Board settings are listed at the top of `SmartDial/SmartDial.ino`.

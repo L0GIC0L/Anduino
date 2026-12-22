@@ -36,5 +36,8 @@ google-services.json
 # Android Profiling
 *.hprof
 
+# Arduino sketch secrets (WiFi password, Home Assistant token)
+secrets.h
+
 # Kotlin / Gradle
 .kotlin/
