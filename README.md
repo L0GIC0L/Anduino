@@ -112,13 +112,17 @@ today (see the table).
 
 ## Getting the APK
 
-Every push runs the **Android CI** GitHub Actions workflow, which runs the unit tests and
+Download `anduino-(version).apk` from the [latest release](../../releases/latest).
+
+For a test build: every push runs the **Android CI** GitHub Actions workflow, which runs the unit tests and
 uploads `anduino-apks` (debug and release APK) as a build artifact. Download it from the
 workflow run's page, unzip, and install the APK on the phone (allow "install unknown apps").
 
-Builds are signed with the public debug key committed at `app/debug.keystore`, so a new
-APK installs over the previous one and keeps the installed environment and cores. (APKs
-from before 0.1.1 were signed with a throwaway CI key: uninstall that one once.)
+Test builds are signed with the public debug key committed at `app/debug.keystore`, so a new
+one installs over the previous one and keeps the installed environment and cores. (APKs
+from before 0.1.1 were signed with a throwaway CI key: uninstall that one once.) Releases have a
+private key. To go from a test build to a release, uninstall the test build once; that deletes the
+installed environment, cores and sketches kept inside the app.
 
 ## Building
 
@@ -137,6 +141,13 @@ The prebuilt binaries in `app/src/main/jniLibs/` and the editor assets in
 glibc 2.39), `scripts/build-native.sh` (needs `gcc` and `gcc-aarch64-linux-gnu`) and
 `scripts/fetch-editor-assets.sh`.
 Supported device ABIs: `arm64-v8a` (phones, foldables) and `x86_64` (emulator).
+
+### Releasing
+
+Raise `versionCode` and `versionName` in `app/build.gradle.kts` and write what is new to
+`fastlane/metadata/android/en-US/changelogs/(versionCode).txt`. Once that is merged into `main`, the workflow Release
+tests, builds, signs and publishes it. Changes that leave the version alone release nothing. The secret `RELEASE_KEY`
+holds the signing key in Base64. Without it, or with another key than the latest release has, nothing is published.
 
 ## First run
 

@@ -1,0 +1,98 @@
+name: Release
+
+# Publishes the version that main has in its build file, as soon as that is a new one. After a failure it can be started
+# again by hand: Actions, Release, "Run workflow". It needs one secret, RELEASE_KEY: the signing key in Base64.
+# On a pull request it only checks that the version can be read and has its text on what is new.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: publish-${{ github.ref }}
+
+jobs:
+  # Most changes to main bring no new version. Then this is all that runs.
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      new: ${{ steps.version.outputs.new }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Is this version new?
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HAS_KEY: ${{ secrets.RELEASE_KEY != '' }}
+        run: |
+          version=$(scripts/release.sh version)
+          tags=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name')
+          if grep -qixE "v?${version//./\\.}" <<<"$tags"; then
+            echo "::notice::$version is already released, so there is nothing to do. For a new release raise versionName and versionCode."
+            exit 0
+          fi
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            echo "::notice::$version is new: merging this publishes it."
+            exit 0
+          fi
+          [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Releases are made from main."; exit 1; }
+          [ "$HAS_KEY" = true ] || { echo "::error::$version is new, but the secret RELEASE_KEY is missing (Settings, Secrets and variables, Actions). Nothing was published."; exit 1; }
+          echo "$version is new"
+          echo "new=true" >>"$GITHUB_OUTPUT"
+
+  # The same tests and build as for every change. It runs the tools and libraries of others, so it gets neither the key
+  # nor the right to publish.
+  build:
+    needs: check
+    if: needs.check.outputs.new == 'true'
+    uses: ./.github/workflows/android.yml
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: anduino-apks
+          path: apk
+
+      - name: Fetch the latest release, whose key must be the same
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir old
+          latest=$(gh api "repos/$GH_REPO/releases?per_page=1" --jq '.[].tag_name')
+          [ -z "$latest" ] || gh release download "$latest" --pattern '*.apk' --dir old
+
+      # The key only exists on this machine, which is thrown away after the job.
+      - name: Sign and check
+        env:
+          RELEASE_KEY: ${{ secrets.RELEASE_KEY }}
+        run: |
+          key=$RUNNER_TEMP/release.keystore
+          base64 -di <<<"$RELEASE_KEY" >"$key" || { echo "::error::RELEASE_KEY is not the Base64 text of the key."; exit 1; }
+          scripts/release.sh sign apk/release out "$key" old
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version=$(scripts/release.sh version)
+          gh release create "v$version" out/*.apk --target "$GITHUB_SHA" --title "Anduino $version" --notes-file out/notes.md --latest
