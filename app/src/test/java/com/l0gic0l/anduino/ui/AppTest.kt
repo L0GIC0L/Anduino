@@ -50,6 +50,9 @@ class AppTest {
         val app = compose.activity.application
         // Where Android would have unpacked proot.
         app.applicationInfo.nativeLibraryDir = app.filesDir.path
+        // Stands in for proot and finds nothing. Without it an error message comes up at any time and covers what a test taps.
+        app.filesDir.resolve("linux").mkdirs()
+        app.filesDir.resolve("libproot.so").apply { writeText("#!/bin/sh\necho '{}'\n"); setExecutable(true) }
         return AppContainer(app)
     }
 
