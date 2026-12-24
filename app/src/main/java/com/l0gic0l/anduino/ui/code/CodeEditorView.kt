@@ -54,10 +54,15 @@ object EditorSetup {
 
     /** VS Code token colours, Material You chrome. */
     fun applyColors(editor: CodeEditor, dark: Boolean, c: ColorScheme) {
-        val key = dark to c.surface
-        if (editor.tag == key) return
+        // Every color used below: the accent, the palette and the contrast may each change some of them alone.
+        val key = listOf(
+            dark, c.surface, c.onSurface, c.onSurfaceVariant, c.primary, c.outline, c.outlineVariant,
+            c.tertiaryContainer, c.secondaryContainer, c.surfaceContainerHigh,
+        )
+        val last = editor.tag as? List<*>
+        if (last == key) return
         editor.tag = key
-        ThemeRegistry.getInstance().setTheme(if (dark) "dark-plus" else "light-plus")
+        if (last?.first() != dark) ThemeRegistry.getInstance().setTheme(if (dark) "dark-plus" else "light-plus")
         val scheme = (editor.colorScheme as? TextMateColorScheme)
             ?: TextMateColorScheme.create(ThemeRegistry.getInstance()).also { editor.colorScheme = it }
         fun set(id: Int, color: androidx.compose.ui.graphics.Color) = scheme.setColor(id, color.toArgb())

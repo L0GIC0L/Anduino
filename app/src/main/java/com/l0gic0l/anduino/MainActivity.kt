@@ -10,10 +10,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.l0gic0l.anduino.ui.AppRoot
-import com.l0gic0l.anduino.ui.theme.AnduinoTheme
+import com.l0gic0l.anduino.ui.AnduinoContent
+import com.l0gic0l.anduino.ui.motion.AnimationSpeed
 
 class MainActivity : ComponentActivity() {
     private val container get() = (application as AnduinoApp).container
@@ -25,13 +25,14 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         askRuntimePermissions()
-        setContent {
-            val theme by container.prefs.themeMode.flow.collectAsStateWithLifecycle()
-            val dynamic by container.prefs.dynamicColor.flow.collectAsStateWithLifecycle()
-            AnduinoTheme(theme, dynamic) {
-                AppRoot(container)
-            }
-        }
+        AnimationSpeed.refresh(this)
+        // The same recomposer setContent would make, except that animations run at the app's own speed.
+        setContent(parent = window.decorView.createLifecycleAwareWindowRecomposer(AnimationSpeed, lifecycle)) { AnduinoContent(container) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AnimationSpeed.refresh(this)
     }
 
     override fun onNewIntent(intent: Intent) {

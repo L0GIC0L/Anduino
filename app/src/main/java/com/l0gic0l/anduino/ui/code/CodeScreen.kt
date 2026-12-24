@@ -89,7 +89,7 @@ import com.l0gic0l.anduino.ui.serial.MonitorPanel
 import com.l0gic0l.anduino.ui.serial.PlotterPanel
 import com.l0gic0l.anduino.ui.serial.SerialToolbar
 import com.l0gic0l.anduino.ui.serial.SerialViewModel
-import com.l0gic0l.anduino.ui.theme.isDarkTheme
+import com.l0gic0l.anduino.ui.theme.LocalDark
 import io.github.rosemoe.sora.widget.CodeEditor
 import io.github.rosemoe.sora.widget.EditorSearcher
 import kotlinx.coroutines.launch
@@ -117,9 +117,8 @@ fun CodeScreen(
     val fontSize by prefs.editorFontSize.flow.collectAsStateWithLifecycle()
     val tabSize by prefs.tabSize.flow.collectAsStateWithLifecycle()
     val wordWrap by prefs.wordWrap.flow.collectAsStateWithLifecycle()
-    val themeMode by prefs.themeMode.flow.collectAsStateWithLifecycle()
     val otaPassword by prefs.otaPassword.flow.collectAsStateWithLifecycle()
-    val dark = isDarkTheme(themeMode)
+    val dark = LocalDark.current
 
     var editor by remember { mutableStateOf<CodeEditor?>(null) }
     var dialog by remember { mutableStateOf<CodeDialog?>(null) }
@@ -153,7 +152,10 @@ fun CodeScreen(
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
             title = {
-                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 8.dp))
+                Text(
+                    title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 8.dp),
+                    style = MaterialTheme.typography.titleMedium, // five buttons leave little room for the name
+                )
             },
             colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             actions = {

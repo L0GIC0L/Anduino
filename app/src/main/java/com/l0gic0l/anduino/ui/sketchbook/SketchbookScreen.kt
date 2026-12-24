@@ -3,13 +3,15 @@ package com.l0gic0l.anduino.ui.sketchbook
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Code
@@ -21,12 +23,12 @@ import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
@@ -43,8 +45,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -53,6 +55,11 @@ import com.l0gic0l.anduino.sketch.SketchInfo
 import com.l0gic0l.anduino.ui.code.IdeViewModel
 import com.l0gic0l.anduino.ui.code.TextInputDialog
 import com.l0gic0l.anduino.ui.common.EmptyState
+import com.l0gic0l.anduino.ui.common.Loading
+import com.l0gic0l.anduino.ui.expressive.Badge
+import com.l0gic0l.anduino.ui.expressive.ShapeBadge
+import com.l0gic0l.anduino.ui.expressive.TabPages
+import com.l0gic0l.anduino.ui.expressive.stackShape
 import java.text.DateFormat
 import java.util.Date
 
@@ -106,7 +113,7 @@ fun SketchbookScreen(vm: IdeViewModel, onOpened: () -> Unit) {
                 Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("My sketches") })
                 Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Examples") })
             }
-            if (tab == 0) SketchList(vm, onOpened) else ExamplesList(vm, onOpened)
+            TabPages(tab) { if (it == 0) SketchList(vm, onOpened) else ExamplesList(vm, onOpened) }
         }
     }
     if (newDialog) {
@@ -129,16 +136,22 @@ private fun SketchList(vm: IdeViewModel, onOpened: () -> Unit) {
         EmptyState(Icons.Default.Folder, "No sketches yet", "Create one, or open an example.")
         return
     }
-    LazyColumn(Modifier.fillMaxSize()) {
-        items(sketches, key = { it.dir.path }) { s ->
+    // Room at the end, so the button does not hide the last sketch.
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        itemsIndexed(sketches, key = { _, it -> it.dir.path }) { i, s ->
+            val open = s.dir == current
+            val colors = MaterialTheme.colorScheme
             ListItem(
-                leadingContent = { Icon(Icons.Default.Code, null) },
-                headlineContent = { Text(s.name + if (s.dir == current) "  (open)" else "") },
+                leadingContent = {
+                    ShapeBadge(Icons.Default.Code, Badge.COOKIE, if (open) colors.primary else colors.primaryContainer, if (open) colors.onPrimary else colors.onPrimaryContainer, size = 42.dp, active = open)
+                },
+                headlineContent = { Text(s.name + if (open) "  (open)" else "") },
                 supportingContent = { Text(DateFormat.getDateTimeInstance().format(Date(s.lastModified))) },
                 trailingContent = {
                     IconButton(onClick = { confirmDelete = s }) { Icon(Icons.Default.Delete, "Delete ${s.name}") }
                 },
-                modifier = Modifier.clickable { vm.openSketch(s.dir); onOpened() },
+                colors = ListItemDefaults.colors(containerColor = colors.surfaceContainer),
+                modifier = Modifier.clip(stackShape(i, sketches.size)).clickable { vm.openSketch(s.dir); onOpened() },
             )
         }
     }
@@ -171,9 +184,7 @@ private fun ExamplesList(vm: IdeViewModel, onOpened: () -> Unit) {
         )
         val list = examples
         if (list == null) {
-            Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                CircularProgressIndicator()
-            }
+            Loading()
             return
         }
         if (list.isEmpty()) {
@@ -184,7 +195,7 @@ private fun ExamplesList(vm: IdeViewModel, onOpened: () -> Unit) {
             )
             return
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp)) {
             list.forEach { group ->
                 val lib = group.library?.name ?: "Other"
                 val matching = group.examples.filter {
@@ -192,6 +203,8 @@ private fun ExamplesList(vm: IdeViewModel, onOpened: () -> Unit) {
                 }
                 if (matching.isEmpty()) return@forEach
                 val open = lib in expanded || query.isNotBlank()
+                // A library and its examples are one stack.
+                val rows = if (open) matching.size + 1 else 1
                 item(key = "lib:$lib") {
                     ListItem(
                         headlineContent = { Text(lib, style = MaterialTheme.typography.titleSmall) },
@@ -202,17 +215,20 @@ private fun ExamplesList(vm: IdeViewModel, onOpened: () -> Unit) {
                             )
                         },
                         trailingContent = { Icon(if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null) },
-                        modifier = Modifier.clickable { expanded = if (lib in expanded) expanded - lib else expanded + lib },
+                        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+                        modifier = Modifier.padding(top = 8.dp).clip(stackShape(0, rows)).clickable { expanded = if (lib in expanded) expanded - lib else expanded + lib },
                     )
                 }
                 if (open) {
-                    items(matching, key = { "ex:$it" }) { path ->
+                    itemsIndexed(matching, key = { _, it -> "ex:$it" }) { i, path ->
                         val base = group.library?.installDir?.let { "$it/examples/" }
                         val label = base?.let { path.removePrefix(it) } ?: path.substringAfterLast('/')
                         ListItem(
                             headlineContent = { Text(label) },
+                            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
                             modifier = Modifier
-                                .padding(start = 24.dp)
+                                .padding(top = 2.dp)
+                                .clip(stackShape(i + 1, rows))
                                 .clickable { vm.openExample(path); onOpened() },
                         )
                     }

@@ -31,9 +31,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,6 +52,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.l0gic0l.anduino.cli.PlatformSummary
 import com.l0gic0l.anduino.ui.common.EmptyState
 import com.l0gic0l.anduino.ui.common.JobBar
+import com.l0gic0l.anduino.ui.common.Loading
+import com.l0gic0l.anduino.ui.expressive.ConnectedChoice
+import com.l0gic0l.anduino.ui.expressive.TabPages
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -83,7 +83,7 @@ fun ManagerScreen(vm: ManagerViewModel, initialTab: Int = 0) {
             Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Boards") }, icon = { Icon(Icons.Default.DeveloperBoard, null) })
             Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Libraries") }, icon = { Icon(Icons.AutoMirrored.Filled.LibraryBooks, null) })
         }
-        if (tab == 0) BoardsTab(vm, busy = job != null) else LibrariesTab(vm, busy = job != null)
+        TabPages(tab) { if (it == 0) BoardsTab(vm, busy = job != null) else LibrariesTab(vm, busy = job != null) }
     }
 }
 
@@ -103,7 +103,7 @@ private fun BoardsTab(vm: ManagerViewModel, busy: Boolean) {
         )
         val list = platforms
         when {
-            list == null -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+            list == null -> Loading()
             list.isEmpty() -> EmptyState(
                 Icons.Default.DeveloperBoard,
                 "No board packages",
@@ -190,15 +190,7 @@ private fun LibrariesTab(vm: ManagerViewModel, busy: Boolean) {
     val installedVersions = installed.orEmpty().associate { (it.library?.name ?: "") to (it.library?.version ?: "") }
 
     Column(Modifier.fillMaxSize()) {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-            listOf("Installed", "Search all").forEachIndexed { i, label ->
-                SegmentedButton(
-                    selected = mode == i,
-                    onClick = { mode = i },
-                    shape = SegmentedButtonDefaults.itemShape(i, 2),
-                ) { Text(label) }
-            }
-        }
+        ConnectedChoice(listOf("Installed", "Search all"), mode, Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { mode = it }
         if (mode == 1) {
             OutlinedTextField(
                 value = query,
@@ -232,7 +224,7 @@ private fun LibrariesTab(vm: ManagerViewModel, busy: Boolean) {
         } else {
             val list = installed
             when {
-                list == null -> Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                list == null -> Loading()
                 list.isEmpty() -> EmptyState(Icons.AutoMirrored.Filled.LibraryBooks, "No libraries installed", "Switch to \"Search all\" to find one.")
                 else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(list, key = { (it.library?.name ?: "") + (it.library?.installDir ?: "") }) { item ->

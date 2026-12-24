@@ -24,6 +24,7 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -38,15 +39,19 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.l0gic0l.anduino.AppContainer
+import com.l0gic0l.anduino.ui.adaptive.Fold
+import com.l0gic0l.anduino.ui.adaptive.LocalFold
+import com.l0gic0l.anduino.ui.adaptive.rememberFold
 import com.l0gic0l.anduino.ui.code.CodeScreen
 import com.l0gic0l.anduino.ui.code.IdeViewModel
 import com.l0gic0l.anduino.ui.manager.ManagerScreen
 import com.l0gic0l.anduino.ui.manager.ManagerViewModel
 import com.l0gic0l.anduino.ui.serial.SerialScreen
 import com.l0gic0l.anduino.ui.serial.SerialViewModel
-import com.l0gic0l.anduino.ui.settings.SettingsScreen
+import com.l0gic0l.anduino.ui.settings.AnduinoSettings
 import com.l0gic0l.anduino.ui.setup.SetupScreen
 import com.l0gic0l.anduino.ui.sketchbook.SketchbookScreen
+import com.l0gic0l.anduino.ui.theme.AnduinoTheme
 import kotlinx.coroutines.flow.merge
 
 enum class Destination(val label: String, val icon: ImageVector) {
@@ -57,8 +62,15 @@ enum class Destination(val label: String, val icon: ImageVector) {
     SETTINGS("Settings", Icons.Default.Settings),
 }
 
+/** The whole app in the look chosen in Settings. */
 @Composable
-fun AppRoot(c: AppContainer) {
+fun AnduinoContent(c: AppContainer, fold: Fold = rememberFold()) {
+    val prefs by c.prefs.look.collectAsStateWithLifecycle()
+    AnduinoTheme(prefs) { CompositionLocalProvider(LocalFold provides fold) { AppRoot(c) } }
+}
+
+@Composable
+private fun AppRoot(c: AppContainer) {
     val ready by c.envReady.collectAsStateWithLifecycle()
     if (!ready) SetupScreen(c) else MainScaffold(c)
 }
@@ -66,6 +78,8 @@ fun AppRoot(c: AppContainer) {
 @Composable
 private fun MainScaffold(c: AppContainer) {
     var dest by rememberSaveable { mutableStateOf(Destination.CODE) }
+    /** The page of Settings that is open, if any. */
+    var settingsPage by rememberSaveable { mutableStateOf<String?>(null) }
     var managerTab by rememberSaveable { mutableIntStateOf(0) }
     val ide: IdeViewModel = viewModel { IdeViewModel(c) }
     val serial: SerialViewModel = viewModel { SerialViewModel(c) }
@@ -91,7 +105,11 @@ private fun MainScaffold(c: AppContainer) {
             Destination.entries.forEach { d ->
                 item(
                     selected = dest == d,
-                    onClick = { dest = d },
+                    onClick = {
+                        // Settings, touched again, goes back to its list of pages.
+                        if (dest == d) settingsPage = null
+                        dest = d
+                    },
                     icon = { Icon(d.icon, contentDescription = null) },
                     label = { Text(d.label) },
                 )
@@ -110,7 +128,7 @@ private fun MainScaffold(c: AppContainer) {
                 Destination.SKETCHBOOK -> SketchbookScreen(ide, onOpened = { dest = Destination.CODE })
                 Destination.SERIAL -> SerialScreen(serial)
                 Destination.MANAGER -> ManagerScreen(manager, managerTab)
-                Destination.SETTINGS -> SettingsScreen(c)
+                Destination.SETTINGS -> AnduinoSettings(c, settingsPage, onOpen = { settingsPage = it })
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }

@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.roborazzi)
 }
 
 android {
@@ -67,7 +68,13 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // For the screen tests.
+        unitTests.isIncludeAndroidResources = true
     }
+}
+
+roborazzi {
+    outputDir.set(file("src/test/screenshots"))
 }
 
 dependencies {
@@ -96,5 +103,12 @@ dependencies {
     implementation(libs.usb.serial)
 
     testImplementation(libs.junit)
+    // Screen tests, on Android's own classes without a phone.
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(libs.kotlinx.coroutines.test)
 }
