@@ -1,0 +1,1 @@
+The first release: write, compile and upload Arduino sketches on the phone, with boards and library managers, serial monitor and plotter. If you have a test build, copy your sketches out of the app before you uninstall it.
