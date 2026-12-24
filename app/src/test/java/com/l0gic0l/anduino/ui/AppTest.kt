@@ -1,0 +1,222 @@
+package com.l0gic0l.anduino.ui
+
+import android.app.Application
+import android.os.Looper
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import com.github.takahirom.roborazzi.captureScreenRoboImage
+import com.l0gic0l.anduino.AppContainer
+import com.l0gic0l.anduino.core.Prefs
+import com.l0gic0l.anduino.data.AccentColor
+import com.l0gic0l.anduino.data.Corners
+import com.l0gic0l.anduino.data.PaletteStyle
+import com.l0gic0l.anduino.data.ThemeMode
+import com.l0gic0l.anduino.data.UiPrefs
+import com.l0gic0l.anduino.ui.adaptive.Fold
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** The app on made-up sketches. With -Proborazzi.test.record=true it leaves pictures in src/test/screenshots. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], application = Application::class, qualifiers = "w411dp-h891dp-xhdpi")
+class AppTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private lateinit var c: AppContainer
+
+    private fun container(): AppContainer {
+        val app = compose.activity.application
+        // Where Android would have unpacked proot.
+        app.applicationInfo.nativeLibraryDir = app.filesDir.path
+        return AppContainer(app)
+    }
+
+    private fun open(prefs: UiPrefs = LIGHT, fold: Fold = Fold()) {
+        c = container()
+        writeSample(c)
+        c.prefs.changeLook { prefs }
+        compose.setContent { AnduinoContent(c, fold) }
+        until { compose.onAllNodesWithText("SmartDial.ino").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun until(done: () -> Boolean) {
+        compose.waitUntil(20_000) { shadowOf(Looper.getMainLooper()).idle(); done() }
+        compose.waitForIdle()
+    }
+
+    private fun tap(text: String) {
+        compose.onAllNodesWithText(text).onFirst().performClick()
+        compose.waitForIdle()
+    }
+
+    private fun picture(name: String) = captureScreenRoboImage("src/test/screenshots/$name.png")
+
+    private fun tour(name: String, prefs: UiPrefs) {
+        open(prefs)
+        picture("$name-code")
+        tap("Sketches")
+        until { compose.onAllNodesWithText("Blink").fetchSemanticsNodes().isNotEmpty() }
+        picture("$name-sketches")
+        tap("Serial")
+        receiveReadings(c.monitor)
+        until { compose.onAllNodesWithText("temp:", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        picture("$name-serial")
+        tap("Settings")
+        picture("$name-settings")
+        tap("Look")
+        picture("$name-look")
+    }
+
+    @Test fun light() = tour("light", LIGHT)
+
+    @Test fun dark() = tour("dark", LIGHT.copy(theme = ThemeMode.DARK))
+
+    @Test fun another() = tour("another", LIGHT.copy(theme = ThemeMode.DARK, pureBlack = true, accent = AccentColor.RED, palette = PaletteStyle.PLAYFUL, corners = Corners.SHARP))
+
+    @Test
+    fun setupShowsUntilTheEnvironmentIsThere() {
+        c = container()
+        c.envReady.value = false
+        compose.setContent { AnduinoContent(c, Fold()) }
+        compose.onNodeWithText("Welcome to Anduino").assertIsDisplayed()
+        picture("light-setup")
+    }
+
+    @Test
+    fun settingsChangeTheLookAndAreKept() {
+        open()
+        tap("Settings")
+        tap("Look")
+        compose.onNodeWithText("Dark").performScrollTo().performClick()
+        compose.onNodeWithText("Sharp").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(LIGHT.copy(theme = ThemeMode.DARK, corners = Corners.SHARP), c.prefs.look.value)
+        // As after the app was closed.
+        assertEquals(c.prefs.look.value, Prefs(compose.activity.application).look.value)
+    }
+
+    @Test
+    fun accentsWaitForDynamicColorToGoOff() {
+        open(UiPrefs(theme = ThemeMode.LIGHT))
+        tap("Settings")
+        tap("Look")
+        compose.onNodeWithContentDescription("Rose").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("Dynamic color").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Rose").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(AccentColor.ROSE, c.prefs.look.value.accent)
+    }
+
+    @Test
+    fun theSearchFindsASettingAndChangesIt() {
+        open()
+        tap("Settings")
+        tap("Search settings")
+        compose.onNode(hasSetTextAction()).performTextInput("word wr")
+        compose.onNodeWithText("Word wrap").performClick()
+        compose.waitForIdle()
+        assertTrue(c.prefs.wordWrap.value)
+        picture("light-search")
+    }
+
+    @Test
+    fun resetAsksFirstAndKeepsTheBoardAndItsPackages() {
+        open()
+        c.prefs.tabSize.set(8)
+        c.prefs.disableSeccomp.set(true)
+        c.env.disableSeccomp = true
+        c.prefs.boardManagerUrls.set("https://example.com/index.json")
+        tap("Settings")
+        tap("About and reset")
+        tap("Reset settings")
+        assertEquals(8, c.prefs.tabSize.value)
+        compose.onNodeWithText("Reset").performClick()
+        compose.waitForIdle()
+        assertEquals(UiPrefs(), c.prefs.look.value)
+        assertEquals(2, c.prefs.tabSize.value)
+        assertFalse(c.env.disableSeccomp)
+        assertEquals("ESP32 Dev Module", c.prefs.boardName.value)
+        assertEquals("https://example.com/index.json", c.prefs.boardManagerUrls.value)
+    }
+
+    @Test
+    fun aBoardPackageIsAddedToTheAddresses() {
+        open()
+        c.prefs.boardManagerUrls.set("")
+        tap("Settings")
+        tap("Board packages")
+        compose.onAllNodesWithText("+ ", substring = true).onFirst().performClick()
+        compose.onNodeWithText("Save and update index").assertIsDisplayed()
+        picture("light-boards")
+    }
+
+    @Test
+    fun backAndTheTabBothReturnToTheListOfSettings() {
+        open()
+        tap("Settings")
+        tap("Motion")
+        picture("light-motion")
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Search settings").assertIsDisplayed()
+        tap("Editor")
+        compose.onNodeWithText("Tab size").assertIsDisplayed()
+        compose.onAllNodesWithText("Settings").onLast().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Search settings").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w841dp-h701dp-xhdpi")
+    fun theMonitorAndThePlotterKeepClearOfTheHinge() {
+        // 841 dp at two pixels each, with a hinge of 20 pixels.
+        val hinge = Rect(831f, 0f, 851f, 1402f)
+        open(fold = Fold(book = true, hinge = hinge))
+        tap("Serial")
+        receiveReadings(c.monitor)
+        until { compose.onAllNodesWithText("temp:", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        val left = compose.onNodeWithText("Not connected").fetchSemanticsNode().boundsInWindow
+        val right = compose.onNodeWithText("500 points").fetchSemanticsNode().boundsInWindow
+        assertTrue("$left", left.right <= hinge.left)
+        assertTrue("$right", right.left >= hinge.right)
+        picture("book-serial")
+    }
+
+    @Test
+    @Config(qualifiers = "w701dp-h841dp-xhdpi")
+    fun settingsKeepClearOfAHingeAcross() {
+        val hinge = Rect(0f, 831f, 1402f, 851f)
+        open(fold = Fold(tabletop = true, hinge = hinge))
+        tap("Settings")
+        tap("Look")
+        val rows = compose.onAllNodes(hasScrollAction()).fetchSemanticsNodes().maxOf { it.boundsInWindow.top }
+        assertTrue("$rows", rows >= hinge.bottom)
+        picture("tabletop-look")
+    }
+
+    private companion object {
+        val LIGHT = UiPrefs(theme = ThemeMode.LIGHT, dynamicColor = false)
+    }
+}

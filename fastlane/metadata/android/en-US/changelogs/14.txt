@@ -1,0 +1,1 @@
+A new look: colors from your wallpaper or from eleven accents, four palettes, contrast, corners and springy motion. Settings are in pages now, with a search. A failed compiler step no longer crashes Android 10 to 12.

@@ -98,7 +98,8 @@ without changing the rest of the app.
 | Upload: ESP32 over Wi-Fi (ArduinoOTA via arduino-cli/espota) | Done |
 | Export compiled binary (share .merged.bin / .hex / .uf2) | Done |
 | Adaptive layout: bottom bar / navigation rail; side-by-side panes in landscape and on tablets; editor above the hinge and monitor below in tabletop posture; panes on either side of a separating hinge | Done |
-| Material You dynamic colour, light/dark, foreground service so long installs survive backgrounding | Done |
+| Look: wallpaper colors (Material You), or eleven accents and any hue; light, dark and pure black; four palettes, contrast, corners, springy motion; settings with a search | Done |
+| Foreground service so long installs survive backgrounding | Done |
 | Code intelligence (clangd / arduino-language-server, go-to-definition, live errors) | Planned |
 | Debugger (OpenOCD + GDB) | Planned |
 | Upload for SAMD (bossac), RP2040 (UF2), Leonardo/Micro (AVR109), Mega 2560 (STK500v2), ESP8266, STM32 | Planned — compile works; use "Export compiled binary" meanwhile |
@@ -131,7 +132,7 @@ them), internet access for Gradle.
 
 ```bash
 ./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
-./gradlew testDebugUnitTest      # protocol and parser unit tests
+./gradlew testDebugUnitTest      # protocol, parser and screen tests; -Proborazzi.test.record=true writes pictures to app/src/test/screenshots
 ./gradlew assembleRelease        # R8-shrunk, signed with the debug key for side-loading
 ```
 
@@ -159,7 +160,7 @@ holds the signing key in Base64. Without it, or with another key than the latest
    few minutes; later builds are incremental.
 3. If an upload can't connect, hold **BOOT**, tap **RESET**, release **BOOT** and retry.
 4. If compiling fails with `...-g++ is not exist` (cores installed by 0.1.0), accept the
-   repair prompt or use **Settings → Repair installed cores**.
+   repair prompt or use **Settings → Linux environment → Repair installed cores**.
 
 ## Project layout
 
@@ -172,8 +173,9 @@ app/src/main/java/com/l0gic0l/anduino/
   serial/    serial monitor session, line assembly, plotter parser and data
   core/      preferences, console log, job manager, compile/upload orchestration
   service/   foreground service for long jobs
-  ui/        Compose screens (code, sketchbook, serial, managers, settings, setup)
-app/src/test/  unit tests (simulated ESP ROM bootloader and Optiboot, parsers)
+  data/      the look: accent, palette, contrast, corners, motion
+  ui/        Compose screens (code, sketchbook, serial, managers, settings, setup) and the shared theme and motion
+app/src/test/  unit tests (simulated ESP ROM bootloader and Optiboot, parsers) and tests of the screens
 ```
 
 ## Licences

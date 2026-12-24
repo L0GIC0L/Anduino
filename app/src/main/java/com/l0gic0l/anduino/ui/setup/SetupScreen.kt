@@ -17,7 +17,6 @@ import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -34,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.l0gic0l.anduino.AppContainer
 import com.l0gic0l.anduino.ui.code.ConsolePane
+import com.l0gic0l.anduino.ui.expressive.Badge
+import com.l0gic0l.anduino.ui.expressive.ShapeBadge
 
 /** First run: installs the Linux environment, arduino-cli and (optionally) the ESP32 core. */
 @Composable
@@ -52,7 +53,7 @@ fun SetupScreen(c: AppContainer) {
                 Modifier.widthIn(max = 640.dp).weight(1f).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(Icons.Default.Memory, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary)
+                ShapeBadge(Icons.Default.Memory, Badge.PUFFY, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, size = 80.dp, active = job != null)
                 Text("Welcome to Anduino", style = MaterialTheme.typography.headlineMedium)
                 Text(
                     "Anduino compiles with arduino-cli, the same engine Arduino IDE 2 uses, running in a small " +

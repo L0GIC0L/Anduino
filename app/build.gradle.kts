@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.roborazzi)
 }
 
 android {
@@ -12,8 +13,8 @@ android {
         applicationId = "com.l0gic0l.anduino"
         minSdk = 29
         targetSdk = 37
-        versionCode = 13
-        versionName = "0.2.5"
+        versionCode = 14
+        versionName = "0.3.0"
 
         // The bundled proot binaries exist for these two ABIs only
         // (arm64 = phones/foldables, x86_64 = emulator).
@@ -67,7 +68,13 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // For the screen tests.
+        unitTests.isIncludeAndroidResources = true
     }
+}
+
+roborazzi {
+    outputDir.set(file("src/test/screenshots"))
 }
 
 dependencies {
@@ -96,5 +103,12 @@ dependencies {
     implementation(libs.usb.serial)
 
     testImplementation(libs.junit)
+    // Screen tests, on Android's own classes without a phone.
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    debugImplementation(libs.compose.ui.test.manifest)
     testImplementation(libs.kotlinx.coroutines.test)
 }

@@ -141,7 +141,7 @@ class ExecServer(
         val code = process.waitFor()
         pumps.forEach { it.join() }
         if (code != 0) {
-            val reason = environmentFailure(program.name, code, held[1].toString(Charsets.UTF_8))
+            val reason = environmentFailure(program.name, code, String(held[1].toByteArray(), Charsets.UTF_8))
             if (reason != null) {
                 fellBack(program.name, reason)
                 sendFallback(out)

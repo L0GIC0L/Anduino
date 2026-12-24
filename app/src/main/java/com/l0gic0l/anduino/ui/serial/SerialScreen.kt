@@ -20,8 +20,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.l0gic0l.anduino.ui.adaptive.HingeSplit
+import com.l0gic0l.anduino.ui.adaptive.currentFold
+import com.l0gic0l.anduino.ui.expressive.TabPages
 
-/** Full-screen Serial Monitor + Plotter. Wide windows show both at once. */
+/** Full-screen Serial Monitor + Plotter. Wide windows show both at once, and a foldable half open one on each side of its hinge. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SerialScreen(vm: SerialViewModel) {
@@ -30,7 +33,14 @@ fun SerialScreen(vm: SerialViewModel) {
         TopAppBar(title = { Text("Serial") })
         SerialToolbar(vm)
         BoxWithConstraints(Modifier.weight(1f)) {
-            if (maxWidth >= 840.dp || (maxWidth >= 600.dp && maxWidth > maxHeight)) {
+            val fold = currentFold()
+            if (fold.halfOpen) {
+                HingeSplit(
+                    fold.book, fold.hinge,
+                    first = { MonitorPanel(vm, it) },
+                    second = { m -> Surface(m, color = MaterialTheme.colorScheme.surfaceContainerLow) { PlotterPanel(vm, Modifier.fillMaxSize()) } },
+                )
+            } else if (maxWidth >= 840.dp || (maxWidth >= 600.dp && maxWidth > maxHeight)) {
                 Row(Modifier.fillMaxSize()) {
                     MonitorPanel(vm, Modifier.weight(1f).fillMaxHeight())
                     VerticalDivider()
@@ -44,7 +54,7 @@ fun SerialScreen(vm: SerialViewModel) {
                         Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Monitor") })
                         Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Plotter") })
                     }
-                    if (tab == 0) MonitorPanel(vm, Modifier.weight(1f)) else PlotterPanel(vm, Modifier.weight(1f))
+                    TabPages(tab, Modifier.weight(1f)) { if (it == 0) MonitorPanel(vm, Modifier.fillMaxSize()) else PlotterPanel(vm, Modifier.fillMaxSize()) }
                 }
             }
         }

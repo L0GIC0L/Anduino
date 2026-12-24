@@ -15,12 +15,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -39,6 +41,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.l0gic0l.anduino.core.JobState
+import com.l0gic0l.anduino.ui.expressive.Badge
+import com.l0gic0l.anduino.ui.expressive.ShapeBadge
 
 /** Thin status strip shown while a background job (compile, install...) runs. */
 @Composable
@@ -89,7 +93,7 @@ fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifie
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
+        ShapeBadge(icon, Badge.COOKIE, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, size = 72.dp)
         Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 12.dp))
         Text(
             body,
@@ -101,6 +105,11 @@ fun EmptyState(icon: ImageVector, title: String, body: String, modifier: Modifie
         if (action != null) Box(Modifier.padding(top = 16.dp)) { action() }
     }
 }
+
+/** Shown while a list loads. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun Loading() = Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
 
 /**
  * A draggable divider between two panes. [onDrag] receives the pointer delta in px
@@ -120,7 +129,7 @@ fun SplitHandle(vertical: Boolean, onDrag: (Float) -> Unit, modifier: Modifier =
         Box(
             Modifier
                 .then(if (vertical) Modifier.width(4.dp).height(40.dp) else Modifier.height(4.dp).width(40.dp))
-                .clip(RoundedCornerShape(2.dp))
+                .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.outline),
         )
     }

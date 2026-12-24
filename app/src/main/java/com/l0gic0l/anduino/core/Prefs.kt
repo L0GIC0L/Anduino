@@ -2,19 +2,20 @@ package com.l0gic0l.anduino.core
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.l0gic0l.anduino.data.LookStore
+import com.l0gic0l.anduino.data.UiPrefs
 import com.l0gic0l.anduino.env.Bootstrapper
 import com.l0gic0l.anduino.serial.LineEnding
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-
-enum class ThemeMode { SYSTEM, LIGHT, DARK }
+import kotlinx.coroutines.flow.updateAndGet
 
 /** A preference exposed as a [StateFlow]; [set] writes through to SharedPreferences. */
 class Pref<T>(
     private val sp: SharedPreferences,
     private val key: String,
-    default: T,
+    private val default: T,
     private val read: SharedPreferences.(String, T) -> T,
     private val write: SharedPreferences.Editor.(String, T) -> Unit,
 ) {
@@ -26,6 +27,8 @@ class Pref<T>(
         state.value = value
         sp.edit().apply { write(key, value) }.apply()
     }
+
+    fun reset() = set(default)
 }
 
 class Prefs(context: Context) {
@@ -71,8 +74,14 @@ class Prefs(context: Context) {
     val plotterWindow = int("plotter_window", 500)
 
     // Appearance / editor
-    val themeMode = enum("theme_mode", ThemeMode.SYSTEM)
-    val dynamicColor = bool("dynamic_color", true)
+    private val lookStore = LookStore(sp)
+    private val lookState = MutableStateFlow(lookStore.load())
+
+    /** The look and motion chosen in Settings. */
+    val look: StateFlow<UiPrefs> = lookState.asStateFlow()
+
+    fun changeLook(change: UiPrefs.() -> UiPrefs) = lookStore.save(lookState.updateAndGet { it.change() })
+
     val editorFontSize = float("editor_font_size", 14f)
     val tabSize = int("tab_size", 2)
     val wordWrap = bool("word_wrap", false)
@@ -83,6 +92,12 @@ class Prefs(context: Context) {
     val boardManagerUrls = string("board_urls", Bootstrapper.DEFAULT_URLS.joinToString("\n"))
     val disableSeccomp = bool("disable_seccomp", false)
     val fastCompile = bool("fast_compile", true)
+
+    /** Puts the settings back to their defaults, except for the board addresses, which go with the cores that are installed. */
+    fun resetSettings() {
+        changeLook { UiPrefs() }
+        listOf(editorFontSize, tabSize, wordWrap, warnings, verboseCompile, disableSeccomp, fastCompile).forEach { it.reset() }
+    }
 
     fun boardUrlList(): List<String> = boardManagerUrls.value.lines().map { it.trim() }.filter { it.isNotEmpty() }
 }

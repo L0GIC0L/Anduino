@@ -41,3 +41,6 @@ secrets.h
 
 # Kotlin / Gradle
 .kotlin/
+
+# Pictures the screen tests take with -Proborazzi.test.record=true
+app/src/test/screenshots/

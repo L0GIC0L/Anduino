@@ -59,7 +59,7 @@ class BuildActions(
             if (it.text.contains("is not exist")) toolMissing = true
         }
         if (code != 0 && toolMissing) {
-            console.info("A compiler file is unreachable. Use Settings → Repair installed cores, then verify again.")
+            console.info("A compiler file is unreachable. Use Settings → Linux environment → Repair installed cores, then verify again.")
         }
         progress.finish()
         val seconds = (System.currentTimeMillis() - started) / 1000
