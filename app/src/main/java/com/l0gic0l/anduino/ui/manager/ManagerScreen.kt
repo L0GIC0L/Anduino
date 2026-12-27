@@ -5,22 +5,23 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.FolderZip
-import androidx.compose.material.icons.automirrored.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,8 +30,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,16 +46,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.l0gic0l.anduino.cli.PlatformSummary
 import com.l0gic0l.anduino.ui.common.EmptyState
+import com.l0gic0l.anduino.ui.common.FilterField
 import com.l0gic0l.anduino.ui.common.JobBar
 import com.l0gic0l.anduino.ui.common.Loading
+import com.l0gic0l.anduino.ui.expressive.Badge
 import com.l0gic0l.anduino.ui.expressive.ConnectedChoice
+import com.l0gic0l.anduino.ui.expressive.ShapeBadge
 import com.l0gic0l.anduino.ui.expressive.TabPages
+import com.l0gic0l.anduino.ui.expressive.arriving
+import com.l0gic0l.anduino.ui.theme.corner
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,7 +76,7 @@ fun ManagerScreen(vm: ManagerViewModel, initialTab: Int = 0) {
     }
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
-            title = { Text(if (tab == 0) "Boards Manager" else "Library Manager") },
+            title = { Text(if (tab == 0) "Boards Manager" else "Library Manager", fontWeight = FontWeight.Bold) },
             actions = {
                 if (tab == 1) {
                     IconButton(onClick = { zipPicker.launch(arrayOf("application/zip", "application/x-zip-compressed", "*/*")) }) {
@@ -80,8 +88,8 @@ fun ManagerScreen(vm: ManagerViewModel, initialTab: Int = 0) {
         )
         JobBar(job, vm::cancelJob)
         PrimaryTabRow(selectedTabIndex = tab) {
-            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Boards") }, icon = { Icon(Icons.Default.DeveloperBoard, null) })
-            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Libraries") }, icon = { Icon(Icons.AutoMirrored.Filled.LibraryBooks, null) })
+            Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Boards") })
+            Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Libraries") })
         }
         TabPages(tab) { if (it == 0) BoardsTab(vm, busy = job != null) else LibrariesTab(vm, busy = job != null) }
     }
@@ -93,14 +101,7 @@ private fun BoardsTab(vm: ManagerViewModel, busy: Boolean) {
     var query by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(Unit) { vm.loadPlatforms() }
     Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            leadingIcon = { Icon(Icons.Default.Search, null) },
-            placeholder = { Text("Filter cores (esp32, avr, rp2040…)") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-        )
+        FilterField(query, "Filter cores (esp32, avr, rp2040…)", { query = it })
         val list = platforms
         when {
             list == null -> Loading()
@@ -114,15 +115,29 @@ private fun BoardsTab(vm: ManagerViewModel, busy: Boolean) {
                     query.isBlank() || p.name.contains(query, true) || p.id.contains(query, true) ||
                         p.releases.values.lastOrNull()?.boards?.any { it.name.contains(query, true) } == true
                 }
-                LazyColumn(
-                    Modifier.fillMaxSize(),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(filtered, key = { it.id }) { p -> PlatformCard(p, busy, vm) }
+                CardGrid {
+                    itemsIndexed(filtered, key = { _, it -> it.id }) { i, p -> Box(Modifier.animateItem().arriving(i)) { PlatformCard(p, busy, vm) } }
                 }
             }
         }
+    }
+}
+
+/** One column of cards on a phone, more where there is room. */
+@Composable
+private fun CardGrid(content: LazyStaggeredGridScope.() -> Unit) = LazyVerticalStaggeredGrid(
+    StaggeredGridCells.Adaptive(320.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 16.dp),
+    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalItemSpacing = 8.dp, content = content,
+)
+
+/** The head of a board package's or library's card. The badge turns into a disc once it is [installed]. */
+@Composable
+private fun CardHead(icon: ImageVector, name: String, by: String, installed: Boolean) = Row(verticalAlignment = Alignment.CenterVertically) {
+    val colors = MaterialTheme.colorScheme
+    ShapeBadge(icon, Badge.COOKIE, if (installed) colors.primary else colors.primaryContainer, if (installed) colors.onPrimary else colors.onPrimaryContainer, size = 42.dp, active = installed)
+    Column(Modifier.padding(start = 12.dp)) {
+        Text(name, style = MaterialTheme.typography.titleMedium)
+        if (by.isNotBlank()) Text(by, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -130,15 +145,9 @@ private fun BoardsTab(vm: ManagerViewModel, busy: Boolean) {
 private fun PlatformCard(p: PlatformSummary, busy: Boolean, vm: ManagerViewModel) {
     var versionMenu by remember { mutableStateOf(false) }
     val installed = p.installed
-    Card(
-        colors = CardDefaults.cardColors(
-            containerColor = if (installed != null) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+    Surface(Modifier.fillMaxWidth(), shape = corner(28.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.padding(16.dp)) {
-            Text(p.name, style = MaterialTheme.typography.titleMedium)
-            Text("${p.id} · by ${p.maintainer}", style = MaterialTheme.typography.bodySmall)
+            CardHead(Icons.Default.DeveloperBoard, p.name, "${p.id} · by ${p.maintainer}", installed != null)
             val boards = p.releases[p.latest ?: ""]?.boards.orEmpty()
             if (boards.isNotEmpty()) {
                 Text(
@@ -146,7 +155,7 @@ private fun PlatformCard(p: PlatformSummary, busy: Boolean, vm: ManagerViewModel
                     style = MaterialTheme.typography.bodySmall,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 4.dp),
+                    modifier = Modifier.padding(top = 12.dp),
                 )
             }
             Row(
@@ -192,22 +201,15 @@ private fun LibrariesTab(vm: ManagerViewModel, busy: Boolean) {
     Column(Modifier.fillMaxSize()) {
         ConnectedChoice(listOf("Installed", "Search all"), mode, Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { mode = it }
         if (mode == 1) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it; vm.searchLibraries(it) },
-                leadingIcon = { Icon(Icons.Default.Search, null) },
-                trailingIcon = { if (searching) CircularProgressIndicator(Modifier.padding(12.dp)) },
-                placeholder = { Text("Search the Arduino library index") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-            )
+            FilterField(query, "Search the Arduino library index", { query = it; vm.searchLibraries(it) }, busy = searching)
             if (query.isBlank()) {
                 EmptyState(Icons.AutoMirrored.Filled.LibraryBooks, "Every Arduino library", "Search by name, author or topic, e.g. \"neopixel\" or \"bme280\".")
             } else {
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                CardGrid {
                     items(results, key = { it.name }) { lib ->
                         val inst = installedVersions[lib.name]
                         LibraryCard(
+                            modifier = Modifier.animateItem(),
                             name = lib.name,
                             author = lib.latest?.author ?: "",
                             sentence = lib.latest?.sentence ?: "",
@@ -226,11 +228,12 @@ private fun LibrariesTab(vm: ManagerViewModel, busy: Boolean) {
             when {
                 list == null -> Loading()
                 list.isEmpty() -> EmptyState(Icons.AutoMirrored.Filled.LibraryBooks, "No libraries installed", "Switch to \"Search all\" to find one.")
-                else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(list, key = { (it.library?.name ?: "") + (it.library?.installDir ?: "") }) { item ->
-                        val lib = item.library ?: return@items
+                else -> CardGrid {
+                    itemsIndexed(list, key = { _, it -> (it.library?.name ?: "") + (it.library?.installDir ?: "") }) { i, item ->
+                        val lib = item.library ?: return@itemsIndexed
                         val bundled = lib.location.contains("platform", true) || lib.location.contains("builtin", true)
                         LibraryCard(
+                            modifier = Modifier.animateItem().arriving(i),
                             name = lib.name,
                             author = lib.author,
                             sentence = lib.sentence,
@@ -260,15 +263,15 @@ private fun LibraryCard(
     busy: Boolean,
     onInstall: (String?) -> Unit,
     onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
     note: String? = null,
 ) {
     var versionMenu by remember { mutableStateOf(false) }
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh), modifier = Modifier.fillMaxWidth()) {
+    Surface(modifier.fillMaxWidth(), shape = corner(28.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.padding(16.dp)) {
-            Text(name, style = MaterialTheme.typography.titleMedium)
-            if (author.isNotBlank()) Text("by $author", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (sentence.isNotBlank()) Text(sentence, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
-            note?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary, modifier = Modifier.padding(top = 4.dp)) }
+            CardHead(Icons.AutoMirrored.Filled.LibraryBooks, name, if (author.isBlank()) "" else "by $author", installedVersion != null)
+            if (sentence.isNotBlank()) Text(sentence, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 12.dp))
+            note?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp)) }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
                 Text(
                     if (installedVersion != null) "Installed $installedVersion" else version,

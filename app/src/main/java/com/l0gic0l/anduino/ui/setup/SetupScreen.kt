@@ -11,16 +11,17 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DeveloperBoard
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,12 +30,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.l0gic0l.anduino.AppContainer
 import com.l0gic0l.anduino.ui.code.ConsolePane
+import com.l0gic0l.anduino.ui.common.JobProgress
 import com.l0gic0l.anduino.ui.expressive.Badge
 import com.l0gic0l.anduino.ui.expressive.ShapeBadge
+import com.l0gic0l.anduino.ui.expressive.StackRow
+import com.l0gic0l.anduino.ui.expressive.TitledCard
+import com.l0gic0l.anduino.ui.theme.corner
 
 /** First run: installs the Linux environment, arduino-cli and (optionally) the ESP32 core. */
 @Composable
@@ -54,48 +61,41 @@ fun SetupScreen(c: AppContainer) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 ShapeBadge(Icons.Default.Memory, Badge.PUFFY, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.onPrimary, size = 80.dp, active = job != null)
-                Text("Welcome to Anduino", style = MaterialTheme.typography.headlineMedium)
+                Text("Welcome to Anduino", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                 Text(
                     "Anduino compiles with arduino-cli, the same engine Arduino IDE 2 uses, running in a small " +
                         "Ubuntu environment inside the app (no root needed). Every Arduino board package and " +
                         "library works the way it does on a desktop.",
                     style = MaterialTheme.typography.bodyLarge,
                 )
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Setup downloads", style = MaterialTheme.typography.titleSmall)
-                        Text("• Ubuntu 24.04 base + python3: about 60 MB")
-                        Text("• arduino-cli: about 20 MB")
-                        Text("• ESP32 core with all toolchains: about 1.5 GB once installed")
-                        Text("Wi-Fi recommended. Keep the app open or let it run in the background; a notification shows progress.",
-                            style = MaterialTheme.typography.bodySmall)
-                    }
+                TitledCard(Icons.Default.Download, "Setup downloads") {
+                    Download("Ubuntu 24.04 base + python3", "about 60 MB")
+                    Download("arduino-cli", "about 20 MB")
+                    Download("ESP32 core with all toolchains", "about 1.5 GB once installed")
+                    Text(
+                        "Wi-Fi recommended. Keep the app open or let it run in the background; a notification shows progress.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = withEsp32, onCheckedChange = { withEsp32 = it }, enabled = job == null)
-                    Text("Also install the ESP32 core (esp32 by Espressif)")
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = withAvr, onCheckedChange = { withAvr = it }, enabled = job == null)
-                    Text("Also install Arduino AVR boards (Uno, Nano, Mega)")
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Core(0, "ESP32 core", "esp32 by Espressif", withEsp32, job == null) { withEsp32 = it }
+                    Core(1, "Arduino AVR boards", "Uno, Nano, Mega", withAvr, job == null) { withAvr = it }
                 }
                 job?.let { j ->
                     Text(j.step ?: j.title, style = MaterialTheme.typography.titleSmall)
-                    if (j.progress != null) {
-                        LinearProgressIndicator(progress = { j.progress }, modifier = Modifier.fillMaxWidth())
-                    } else {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                    }
+                    JobProgress(j.progress)
                 }
                 if (log.isNotEmpty()) {
-                    Card(Modifier.fillMaxWidth().height(260.dp)) { ConsolePane(log) }
+                    Surface(Modifier.fillMaxWidth().height(260.dp), shape = corner(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                        ConsolePane(log, Modifier.padding(vertical = 8.dp))
+                    }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 12.dp)) {
+            Row(Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(top = 12.dp)) {
                 if (job != null) {
-                    OutlinedButton(onClick = c.jobs::cancel) { Text("Cancel") }
+                    OutlinedButton(onClick = c.jobs::cancel, modifier = Modifier.fillMaxWidth().height(56.dp)) { Text("Cancel") }
                 } else {
-                    Button(onClick = { startSetup(c, withEsp32, withAvr) }) {
+                    Button(onClick = { startSetup(c, withEsp32, withAvr) }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
                         Text(if (log.isEmpty()) "Install" else "Retry")
                     }
                 }
@@ -103,6 +103,22 @@ fun SetupScreen(c: AppContainer) {
         }
     }
 }
+
+@Composable
+private fun Download(what: String, size: String) = Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    Text(what, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+    Text(size, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+}
+
+/** A core that setup can install as well. */
+@Composable
+private fun Core(index: Int, name: String, detail: String, on: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) = StackRow(
+    index, 2, title = { Text(name) }, subtitle = { Text(detail) },
+    leading = { ShapeBadge(Icons.Default.DeveloperBoard, Badge.COOKIE, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, size = 42.dp, active = on) },
+    trailing = { Switch(checked = on, onCheckedChange = null, enabled = enabled) },
+    // One thing to touch and for TalkBack to read, not a row with a switch in it.
+    touch = Modifier.toggleable(on, enabled = enabled, role = Role.Switch, onValueChange = onChange),
+)
 
 private fun startSetup(c: AppContainer, withEsp32: Boolean, withAvr: Boolean) {
     c.jobs.launch("Setting up") {

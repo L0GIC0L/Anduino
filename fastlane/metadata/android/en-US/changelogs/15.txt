@@ -1,0 +1,3 @@
+Polished screens. Verify and Upload stand out, a running job shows as a moving wave, and the output panel slides open. Boards and libraries are cards, side by side on a large screen, and Connect is always in view on the Serial page. Setup is tidier.
+
+The "Boards & Libs" tab is now called Manager. Reduce motion turns the decoration off.

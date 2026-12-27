@@ -15,7 +15,6 @@ import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
-import androidx.compose.material3.Icon
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -46,6 +45,8 @@ import com.l0gic0l.anduino.ui.code.CodeScreen
 import com.l0gic0l.anduino.ui.code.IdeViewModel
 import com.l0gic0l.anduino.ui.manager.ManagerScreen
 import com.l0gic0l.anduino.ui.manager.ManagerViewModel
+import com.l0gic0l.anduino.ui.motion.NavigationIcon
+import com.l0gic0l.anduino.ui.motion.ScreenChange
 import com.l0gic0l.anduino.ui.serial.SerialScreen
 import com.l0gic0l.anduino.ui.serial.SerialViewModel
 import com.l0gic0l.anduino.ui.settings.AnduinoSettings
@@ -58,7 +59,7 @@ enum class Destination(val label: String, val icon: ImageVector) {
     CODE("Code", Icons.Default.Code),
     SKETCHBOOK("Sketches", Icons.Default.FolderOpen),
     SERIAL("Serial", Icons.Default.Terminal),
-    MANAGER("Boards & Libs", Icons.Default.DeveloperBoard),
+    MANAGER("Manager", Icons.Default.DeveloperBoard),
     SETTINGS("Settings", Icons.Default.Settings),
 }
 
@@ -72,7 +73,7 @@ fun AnduinoContent(c: AppContainer, fold: Fold = rememberFold()) {
 @Composable
 private fun AppRoot(c: AppContainer) {
     val ready by c.envReady.collectAsStateWithLifecycle()
-    if (!ready) SetupScreen(c) else MainScaffold(c)
+    ScreenChange(ready) { if (it) MainScaffold(c) else SetupScreen(c) }
 }
 
 @Composable
@@ -110,25 +111,27 @@ private fun MainScaffold(c: AppContainer) {
                         if (dest == d) settingsPage = null
                         dest = d
                     },
-                    icon = { Icon(d.icon, contentDescription = null) },
+                    icon = { NavigationIcon(d.icon, dest == d, turn = if (d == Destination.SETTINGS) 90f else 0f) },
                     label = { Text(d.label) },
                 )
             }
         },
     ) {
         Box(Modifier.fillMaxSize().then(contentInsets)) {
-            when (dest) {
-                Destination.CODE -> CodeScreen(
-                    vm = ide,
-                    serialVm = serial,
-                    prefs = c.prefs,
-                    onOpenSketchbook = { dest = Destination.SKETCHBOOK },
-                    onOpenBoardsManager = { managerTab = 0; dest = Destination.MANAGER },
-                )
-                Destination.SKETCHBOOK -> SketchbookScreen(ide, onOpened = { dest = Destination.CODE })
-                Destination.SERIAL -> SerialScreen(serial)
-                Destination.MANAGER -> ManagerScreen(manager, managerTab)
-                Destination.SETTINGS -> AnduinoSettings(c, settingsPage, onOpen = { settingsPage = it })
+            ScreenChange(dest) { shown ->
+                when (shown) {
+                    Destination.CODE -> CodeScreen(
+                        vm = ide,
+                        serialVm = serial,
+                        prefs = c.prefs,
+                        onOpenSketchbook = { dest = Destination.SKETCHBOOK },
+                        onOpenBoardsManager = { managerTab = 0; dest = Destination.MANAGER },
+                    )
+                    Destination.SKETCHBOOK -> SketchbookScreen(ide, onOpened = { dest = Destination.CODE })
+                    Destination.SERIAL -> SerialScreen(serial)
+                    Destination.MANAGER -> ManagerScreen(manager, managerTab)
+                    Destination.SETTINGS -> AnduinoSettings(c, settingsPage, onOpen = { settingsPage = it })
+                }
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }

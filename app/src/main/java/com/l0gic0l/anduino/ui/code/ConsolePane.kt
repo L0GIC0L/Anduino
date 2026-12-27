@@ -59,7 +59,7 @@ fun ConsolePane(entries: List<ConsoleEntry>, modifier: Modifier = Modifier) {
                         color = when (e.kind) {
                             ConsoleKind.ERROR -> colors.error
                             ConsoleKind.COMMAND -> colors.onSurfaceVariant
-                            ConsoleKind.INFO -> colors.tertiary
+                            ConsoleKind.INFO -> colors.secondary
                             ConsoleKind.SUCCESS -> colors.primary
                             ConsoleKind.OUTPUT -> colors.onSurface
                         },

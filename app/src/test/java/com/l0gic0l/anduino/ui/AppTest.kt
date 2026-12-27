@@ -19,6 +19,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.l0gic0l.anduino.AppContainer
+import com.l0gic0l.anduino.core.ConsoleKind
 import com.l0gic0l.anduino.core.Prefs
 import com.l0gic0l.anduino.data.AccentColor
 import com.l0gic0l.anduino.data.Corners
@@ -26,6 +27,7 @@ import com.l0gic0l.anduino.data.PaletteStyle
 import com.l0gic0l.anduino.data.ThemeMode
 import com.l0gic0l.anduino.data.UiPrefs
 import com.l0gic0l.anduino.ui.adaptive.Fold
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -46,13 +48,16 @@ class AppTest {
 
     private lateinit var c: AppContainer
 
+    /** What stands in for proot runs: arduino-cli that knows nothing. */
+    private var cli = "#!/bin/sh\necho '{}'\n"
+
     private fun container(): AppContainer {
         val app = compose.activity.application
         // Where Android would have unpacked proot.
         app.applicationInfo.nativeLibraryDir = app.filesDir.path
-        // Stands in for proot and finds nothing. Without it an error message comes up at any time and covers what a test taps.
+        // Without it an error message comes up at any time and covers what a test taps.
         app.filesDir.resolve("linux").mkdirs()
-        app.filesDir.resolve("libproot.so").apply { writeText("#!/bin/sh\necho '{}'\n"); setExecutable(true) }
+        app.filesDir.resolve("libproot.so").apply { writeText(cli); setExecutable(true) }
         return AppContainer(app)
     }
 
@@ -91,6 +96,60 @@ class AppTest {
         tap("Look")
         picture("$name-look")
     }
+
+    /** The screens that get something from arduino-cli, and a build under way. */
+    private fun workshop(name: String, prefs: UiPrefs = LIGHT) {
+        cli = SAMPLE_CLI
+        open(prefs)
+        picture("$name-code")
+        c.console.add("arduino-cli compile -b esp32:esp32:esp32 SmartDial", ConsoleKind.COMMAND)
+        c.console.info("Compiling sketch...")
+        c.jobs.launch("Verifying SmartDial") { step("Compiling libraries", 0.42f); awaitCancellation() }
+        until { compose.onAllNodesWithText("Compiling libraries").fetchSemanticsNodes().isNotEmpty() }
+        picture("$name-building")
+        c.jobs.cancel()
+        until { c.jobs.current.value == null }
+        tap("Sketches")
+        until { compose.onAllNodesWithText("Blink").fetchSemanticsNodes().isNotEmpty() }
+        picture("$name-sketches")
+        tap("Examples")
+        until { compose.onAllNodesWithText("Adafruit NeoPixel").fetchSemanticsNodes().isNotEmpty() }
+        tap("Adafruit NeoPixel")
+        picture("$name-examples")
+        tap("Serial")
+        receiveReadings(c.monitor)
+        until { compose.onAllNodesWithText("temp:", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        picture("$name-serial")
+        if (compose.onAllNodesWithText("Plotter").fetchSemanticsNodes().isNotEmpty()) {
+            tap("Plotter")
+            picture("$name-plotter")
+        }
+        tap("Manager")
+        until { compose.onAllNodesWithText("Arduino AVR Boards").fetchSemanticsNodes().isNotEmpty() }
+        picture("$name-boards")
+        tap("Libraries")
+        until { compose.onAllNodesWithText("Adafruit NeoPixel").fetchSemanticsNodes().isNotEmpty() }
+        picture("$name-libraries")
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h797dp-xhdpi")
+    fun theFoldedWorkshop() = workshop("folded")
+
+    @Test
+    @Config(qualifiers = "w411dp-h797dp-xhdpi")
+    fun theFoldedWorkshopInTheDark() = workshop("folded-dark", LIGHT.copy(theme = ThemeMode.DARK))
+
+    /** Every screen is there at once with Reduce motion on. */
+    @Test fun theWorkshopWithoutMotion() = workshop("still", LIGHT.copy(reduceMotion = true))
+
+    @Test
+    @Config(qualifiers = "w841dp-h701dp-xhdpi")
+    fun theUnfoldedWorkshop() = workshop("unfolded")
+
+    @Test
+    @Config(qualifiers = "w701dp-h841dp-xhdpi")
+    fun theUnfoldedWorkshopUpright() = workshop("upright")
 
     @Test fun light() = tour("light", LIGHT)
 

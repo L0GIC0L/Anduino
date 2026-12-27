@@ -2,13 +2,12 @@ package com.l0gic0l.anduino.ui.sketchbook
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -16,21 +15,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.DriveFolderUpload
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
@@ -46,8 +40,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.l0gic0l.anduino.sketch.SafImport
@@ -55,11 +50,13 @@ import com.l0gic0l.anduino.sketch.SketchInfo
 import com.l0gic0l.anduino.ui.code.IdeViewModel
 import com.l0gic0l.anduino.ui.code.TextInputDialog
 import com.l0gic0l.anduino.ui.common.EmptyState
+import com.l0gic0l.anduino.ui.common.FilterField
 import com.l0gic0l.anduino.ui.common.Loading
 import com.l0gic0l.anduino.ui.expressive.Badge
 import com.l0gic0l.anduino.ui.expressive.ShapeBadge
+import com.l0gic0l.anduino.ui.expressive.StackRow
 import com.l0gic0l.anduino.ui.expressive.TabPages
-import com.l0gic0l.anduino.ui.expressive.stackShape
+import com.l0gic0l.anduino.ui.expressive.arriving
 import java.text.DateFormat
 import java.util.Date
 
@@ -91,7 +88,7 @@ fun SketchbookScreen(vm: IdeViewModel, onOpened: () -> Unit) {
         contentWindowInsets = WindowInsets(0),
         topBar = {
             TopAppBar(
-                title = { Text("Sketchbook") },
+                title = { Text("Sketchbook", fontWeight = FontWeight.Bold) },
                 actions = {
                     IconButton(onClick = { openFolder.launch(null) }) { Icon(Icons.Default.DriveFolderUpload, "Open sketch folder") }
                     IconButton(onClick = { openDocument.launch(arrayOf("*/*")) }) { Icon(Icons.Default.FileOpen, "Open .ino file") }
@@ -141,17 +138,17 @@ private fun SketchList(vm: IdeViewModel, onOpened: () -> Unit) {
         itemsIndexed(sketches, key = { _, it -> it.dir.path }) { i, s ->
             val open = s.dir == current
             val colors = MaterialTheme.colorScheme
-            ListItem(
-                leadingContent = {
+            StackRow(
+                i, sketches.size, modifier = Modifier.animateItem().arriving(i),
+                leading = {
                     ShapeBadge(Icons.Default.Code, Badge.COOKIE, if (open) colors.primary else colors.primaryContainer, if (open) colors.onPrimary else colors.onPrimaryContainer, size = 42.dp, active = open)
                 },
-                headlineContent = { Text(s.name + if (open) "  (open)" else "") },
-                supportingContent = { Text(DateFormat.getDateTimeInstance().format(Date(s.lastModified))) },
-                trailingContent = {
+                title = { Text(s.name + if (open) "  (open)" else "") },
+                subtitle = { Text(DateFormat.getDateTimeInstance().format(Date(s.lastModified))) },
+                trailing = {
                     IconButton(onClick = { confirmDelete = s }) { Icon(Icons.Default.Delete, "Delete ${s.name}") }
                 },
-                colors = ListItemDefaults.colors(containerColor = colors.surfaceContainer),
-                modifier = Modifier.clip(stackShape(i, sketches.size)).clickable { vm.openSketch(s.dir); onOpened() },
+                onClick = { vm.openSketch(s.dir); onOpened() },
             )
         }
     }
@@ -174,14 +171,7 @@ private fun ExamplesList(vm: IdeViewModel, onOpened: () -> Unit) {
     var expanded by remember { mutableStateOf(setOf<String>()) }
     LaunchedEffect(fqbn) { vm.loadExamples() }
     Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            leadingIcon = { Icon(Icons.Default.Search, null) },
-            placeholder = { Text("Filter examples") },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-        )
+        FilterField(query, "Filter examples", { query = it })
         val list = examples
         if (list == null) {
             Loading()
@@ -206,30 +196,27 @@ private fun ExamplesList(vm: IdeViewModel, onOpened: () -> Unit) {
                 // A library and its examples are one stack.
                 val rows = if (open) matching.size + 1 else 1
                 item(key = "lib:$lib") {
-                    ListItem(
-                        headlineContent = { Text(lib, style = MaterialTheme.typography.titleSmall) },
-                        supportingContent = {
+                    val turn by animateFloatAsState(if (open) 180f else 0f, MaterialTheme.motionScheme.fastSpatialSpec(), label = "chevron")
+                    StackRow(
+                        0, rows, color = MaterialTheme.colorScheme.surfaceContainerHigh, modifier = Modifier.animateItem().padding(top = 8.dp),
+                        title = { Text(lib, style = MaterialTheme.typography.titleSmall) },
+                        subtitle = {
                             Text(
-                                listOfNotNull(group.library?.containerPlatform?.takeIf { it.isNotBlank() }, "${matching.size} examples")
+                                listOfNotNull(group.library?.containerPlatform?.takeIf { it.isNotBlank() }, if (matching.size == 1) "1 example" else "${matching.size} examples")
                                     .joinToString(" · "),
                             )
                         },
-                        trailingContent = { Icon(if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null) },
-                        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-                        modifier = Modifier.padding(top = 8.dp).clip(stackShape(0, rows)).clickable { expanded = if (lib in expanded) expanded - lib else expanded + lib },
+                        trailing = { Icon(Icons.Default.ExpandMore, null, Modifier.rotate(turn)) },
+                        onClick = { expanded = if (lib in expanded) expanded - lib else expanded + lib },
                     )
                 }
                 if (open) {
                     itemsIndexed(matching, key = { _, it -> "ex:$it" }) { i, path ->
                         val base = group.library?.installDir?.let { "$it/examples/" }
                         val label = base?.let { path.removePrefix(it) } ?: path.substringAfterLast('/')
-                        ListItem(
-                            headlineContent = { Text(label) },
-                            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                            modifier = Modifier
-                                .padding(top = 2.dp)
-                                .clip(stackShape(i + 1, rows))
-                                .clickable { vm.openExample(path); onOpened() },
+                        StackRow(
+                            i + 1, rows, title = { Text(label) }, modifier = Modifier.animateItem().padding(top = 2.dp),
+                            onClick = { vm.openExample(path); onOpened() },
                         )
                     }
                 }
