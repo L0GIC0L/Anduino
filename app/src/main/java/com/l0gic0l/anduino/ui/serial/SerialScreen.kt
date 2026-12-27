@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.l0gic0l.anduino.ui.adaptive.HingeSplit
 import com.l0gic0l.anduino.ui.adaptive.currentFold
@@ -30,8 +31,8 @@ import com.l0gic0l.anduino.ui.expressive.TabPages
 fun SerialScreen(vm: SerialViewModel) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     Column(Modifier.fillMaxSize()) {
-        TopAppBar(title = { Text("Serial") })
-        SerialToolbar(vm)
+        TopAppBar(title = { Text("Serial", fontWeight = FontWeight.Bold) })
+        SerialToolbar(vm, wrap = true)
         BoxWithConstraints(Modifier.weight(1f)) {
             val fold = currentFold()
             if (fold.halfOpen) {

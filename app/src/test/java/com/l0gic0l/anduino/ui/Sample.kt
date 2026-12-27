@@ -28,3 +28,31 @@ fun receiveReadings(monitor: SerialMonitor) {
     val text = (0 until 120).joinToString("") { "temp:%.2f,hum:%.2f\n".format(Locale.US, 22 + 3 * sin(it / 9.0), 45 + 8 * sin(it / 14.0 + 1)) }
     SerialMonitor::class.java.getDeclaredMethod("onData", ByteArray::class.java).apply { isAccessible = true }.invoke(monitor, text.toByteArray())
 }
+
+/** Stands in for proot, with an arduino-cli that has a few packages and libraries. */
+val SAMPLE_CLI = """
+#!/bin/sh
+case "${'$'}*" in
+*"core search"*|*"core list"*) cat <<'END'
+{"platforms":[
+{"id":"esp32:esp32","maintainer":"Espressif Systems","installed_version":"3.3.4","latest_version":"3.3.5","releases":{"3.3.4":{"name":"esp32","version":"3.3.4"},"3.3.5":{"name":"esp32","version":"3.3.5","boards":[{"name":"ESP32 Dev Module"},{"name":"ESP32S3 Dev Module"},{"name":"ESP32C3 Dev Module"},{"name":"Adafruit Feather ESP32"}]}}},
+{"id":"arduino:avr","maintainer":"Arduino","latest_version":"1.8.6","releases":{"1.8.6":{"name":"Arduino AVR Boards","version":"1.8.6","boards":[{"name":"Arduino Uno"},{"name":"Arduino Nano"},{"name":"Arduino Mega"}]}}},
+{"id":"rp2040:rp2040","maintainer":"Earle F. Philhower, III","latest_version":"5.4.3","releases":{"5.4.3":{"name":"Raspberry Pi Pico/RP2040/RP2350","version":"5.4.3","boards":[{"name":"Raspberry Pi Pico"},{"name":"Raspberry Pi Pico W"}]}}}]}
+END
+;;
+*"lib list"*) cat <<'END'
+{"installed_libraries":[
+{"library":{"name":"Adafruit NeoPixel","author":"Adafruit","sentence":"Controls single-wire LED pixels (NeoPixel, WS2812, etc.) and strips.","version":"1.15.2","location":"user"}},
+{"library":{"name":"PubSubClient","author":"Nick O'Leary","sentence":"A client library for MQTT messaging.","version":"2.8","location":"user"}},
+{"library":{"name":"Wire","author":"Hristo Gochkov","sentence":"Communicates with I2C devices.","version":"3.3.4","location":"platform","container_platform":"esp32:esp32@3.3.4"}}]}
+END
+;;
+*"lib examples"*) cat <<'END'
+{"examples":[
+{"library":{"name":"Adafruit NeoPixel","install_dir":"/lib/Adafruit_NeoPixel"},"examples":["/lib/Adafruit_NeoPixel/examples/buttoncycler","/lib/Adafruit_NeoPixel/examples/simple","/lib/Adafruit_NeoPixel/examples/strandtest"]},
+{"library":{"name":"PubSubClient","install_dir":"/lib/PubSubClient"},"examples":["/lib/PubSubClient/examples/mqtt_basic"]}]}
+END
+;;
+*) echo '{}' ;;
+esac
+""".trimStart()

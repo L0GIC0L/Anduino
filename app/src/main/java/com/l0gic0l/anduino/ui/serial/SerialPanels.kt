@@ -1,11 +1,14 @@
 package com.l0gic0l.anduino.ui.serial
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,10 +34,12 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.UsbOff
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -71,13 +76,17 @@ import com.l0gic0l.anduino.serial.LineEnding
 import com.l0gic0l.anduino.serial.MonitorState
 import com.l0gic0l.anduino.serial.PlotSnapshot
 import com.l0gic0l.anduino.ui.theme.MonoFamily
+import com.l0gic0l.anduino.ui.theme.corner
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Port, baud and connect controls shared by the monitor and plotter. */
+/**
+ * Port, baud and connect controls shared by the monitor and plotter. On a narrow screen they scroll,
+ * or with [wrap] take two rows, so that all are in view.
+ */
 @Composable
-fun SerialToolbar(vm: SerialViewModel, modifier: Modifier = Modifier) {
+fun SerialToolbar(vm: SerialViewModel, modifier: Modifier = Modifier, wrap: Boolean = false) {
     val state by vm.state.collectAsStateWithLifecycle()
     val ports by vm.ports.collectAsStateWithLifecycle()
     val selected by vm.selectedPort.collectAsStateWithLifecycle()
@@ -86,11 +95,7 @@ fun SerialToolbar(vm: SerialViewModel, modifier: Modifier = Modifier) {
     var baudMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
     val connected = state is MonitorState.Connected
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
-    ) {
+    val source: @Composable () -> Unit = {
         Box {
             val label = ports.firstOrNull { it.deviceName == selected }?.label
                 ?: if (ports.isEmpty()) "No device" else "Select port"
@@ -124,7 +129,15 @@ fun SerialToolbar(vm: SerialViewModel, modifier: Modifier = Modifier) {
                 }
             }
         }
-        FilledTonalButton(onClick = vm::toggleConnection) {
+    }
+    val actions: @Composable () -> Unit = {
+        val container by animateColorAsState(if (connected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primary, label = "connect")
+        val content by animateColorAsState(if (connected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimary, label = "connectText")
+        Button(
+            onClick = vm::toggleConnection,
+            colors = ButtonDefaults.buttonColors(containerColor = container, contentColor = content),
+            modifier = Modifier.animateContentSize(MaterialTheme.motionScheme.fastSpatialSpec()),
+        ) {
             Icon(if (connected) Icons.Default.UsbOff else Icons.Default.Usb, null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text(
@@ -148,6 +161,24 @@ fun SerialToolbar(vm: SerialViewModel, modifier: Modifier = Modifier) {
                 CheckItem("DTR asserted", dtr) { dtr = it; vm.setDtr(it) }
                 CheckItem("RTS asserted", rts) { rts = it; vm.setRts(it) }
             }
+        }
+    }
+    if (wrap) {
+        FlowRow(
+            modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { source() }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) { actions() }
+        }
+    } else {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
+        ) {
+            source()
+            actions()
         }
     }
     (state as? MonitorState.Failed)?.let {
@@ -226,6 +257,7 @@ private fun SendBar(enabled: Boolean, vm: SerialViewModel) {
             placeholder = { Text(if (enabled) "Message" else "Not connected") },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { send() }),
+            shape = corner(24.dp),
             modifier = Modifier.weight(1f),
         )
         Box {
@@ -236,7 +268,7 @@ private fun SendBar(enabled: Boolean, vm: SerialViewModel) {
                 }
             }
         }
-        IconButton(onClick = send, enabled = enabled) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
+        FilledIconButton(onClick = send, enabled = enabled) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
     }
 }
 
