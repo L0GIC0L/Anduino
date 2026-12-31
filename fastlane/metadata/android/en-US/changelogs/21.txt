@@ -1,0 +1,3 @@
+Find something in every file of a sketch: open the search, tap "All files", and tap a place to go there. The text is searched as it is in the editor, saved or not.
+
+A new button beside the file tabs lists all functions and classes of the sketch. A tap goes to one.

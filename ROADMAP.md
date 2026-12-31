@@ -5,6 +5,7 @@ something turns out to be slow, ugly or wrong on a real phone.
 
 ## Done
 
+- **0.10.0** Search in all files of a sketch, and a list of its functions.
 - **0.9.0** Back up the whole sketchbook to a file and restore it, share a sketch as a ZIP, open a ZIP.
 - **0.8.0** Upload to the Raspberry Pi Pico and other boards with an RP2040 or RP2350.
 - **0.7.0** Crash decoder: when an ESP32 or ESP8266 crashes, see which line did it, and go there.
@@ -13,7 +14,6 @@ something turns out to be slow, ugly or wrong on a real phone.
 
 ## Next
 
-- **Search** in all files of a sketch, and a list of the functions in a file.
 - **Code editing:** completion from the libraries a sketch includes, and formatting.
 
 ## Later

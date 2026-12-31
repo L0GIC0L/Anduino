@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.automirrored.filled.Redo
+import androidx.compose.material.icons.automirrored.filled.Toc
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
@@ -108,6 +109,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.l0gic0l.anduino.core.BuildActions
+import com.l0gic0l.anduino.core.Definition
 import com.l0gic0l.anduino.core.Prefs
 import com.l0gic0l.anduino.core.Problem
 import com.l0gic0l.anduino.ui.common.JobBar
@@ -155,6 +157,7 @@ fun CodeScreen(
     var editor by remember { mutableStateOf<CodeEditor?>(null) }
     var dialog by remember { mutableStateOf<CodeDialog?>(null) }
     var showFind by rememberSaveable { mutableStateOf(false) }
+    var functions by remember { mutableStateOf<List<Definition>?>(null) }
     var panelTab by rememberSaveable { mutableIntStateOf(0) }
     var panelOpen by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
@@ -319,11 +322,12 @@ fun CodeScreen(
                         )
                     }
                 }
+                IconButton(onClick = { scope.launch { functions = vm.definitions() } }) { Icon(Icons.AutoMirrored.Filled.Toc, "Functions") }
                 IconButton(onClick = { dialog = CodeDialog.NewFile }) { Icon(Icons.Default.Add, "New tab") }
             }
         }
         HorizontalDivider()
-        AnimatedVisibility(showFind, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) { FindBar(editor, onClose = { showFind = false }) }
+        AnimatedVisibility(showFind, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) { FindBar(editor, currentFile, files.size, vm, onClose = { showFind = false }) }
 
         Workspace(
             panelOpen = panelOpen,
@@ -374,6 +378,8 @@ fun CodeScreen(
             dismissButton = { TextButton(onClick = vm::dismissRepair) { Text("Later") } },
         )
     }
+
+    functions?.let { FunctionsSheet(it, onOpen = { d -> vm.goTo(d.path, d.line) }, onDismiss = { functions = null }) }
 
     when (dialog) {
         CodeDialog.Board -> BoardPickerDialog(vm, onDismiss = { dialog = null }, onOpenBoardsManager = onOpenBoardsManager)
@@ -560,48 +566,6 @@ private fun SymbolBar(editor: CodeEditor?) {
                     },
                     modifier = Modifier.width(44.dp),
                 ) { Text(s, fontFamily = FontFamily.Monospace) }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FindBar(editor: CodeEditor?, onClose: () -> Unit) {
-    var query by rememberSaveable { mutableStateOf("") }
-    var replacement by rememberSaveable { mutableStateOf("") }
-    var showReplace by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(query, editor) {
-        val searcher = editor?.searcher ?: return@LaunchedEffect
-        if (query.isEmpty()) searcher.stopSearch()
-        else searcher.search(query, EditorSearcher.SearchOptions(EditorSearcher.SearchOptions.TYPE_NORMAL, true))
-    }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
-                    placeholder = { Text("Find") },
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(onClick = { runCatching { editor?.searcher?.gotoPrevious() } }) { Icon(Icons.Default.ExpandLess, "Previous") }
-                IconButton(onClick = { runCatching { editor?.searcher?.gotoNext() } }) { Icon(Icons.Default.ExpandMore, "Next") }
-                TextButton(onClick = { showReplace = !showReplace }) { Text("Replace") }
-                IconButton(onClick = { editor?.searcher?.stopSearch(); onClose() }) { Icon(Icons.Default.Close, "Close find") }
-            }
-            if (showReplace) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = replacement,
-                        onValueChange = { replacement = it },
-                        singleLine = true,
-                        placeholder = { Text("Replace with") },
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = { runCatching { editor?.searcher?.replaceCurrentMatch(replacement) } }) { Text("One") }
-                    TextButton(onClick = { runCatching { editor?.searcher?.replaceAll(replacement) } }) { Text("All") }
-                }
             }
         }
     }
