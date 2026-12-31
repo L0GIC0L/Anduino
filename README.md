@@ -28,13 +28,15 @@ BLE, Matter, Zigbee, etc. are all callable from a sketch. The Linux environment 
 the app is ordinary Ubuntu, so a PlatformIO or plain ESP-IDF backend can be added later
 without changing the rest of the app.
 
+What comes next is in [ROADMAP.md](ROADMAP.md).
+
 ## How it works
 
 ```
 ┌──────────────────────── Android app (Kotlin, Compose, Material 3) ────────────────────────┐
 │ Editor (sora-editor + VS Code C++ grammar) · Boards/Library managers · Sketchbook/Examples │
 │ Serial Monitor + Plotter ◄── usb-serial-for-android ──► USB-OTG ──► board                 │
-│ Native uploaders (Kotlin): ESP32 ROM bootloader (esptool protocol), AVR STK500v1          │
+│ Native uploaders (Kotlin): ESP32 ROM bootloader (esptool protocol), AVR (three protocols) │
 │                    │  runs, streams output                                                │
 │                    ▼                                                                      │
 │ libproot.so (Termux proot, shipped in the APK's native-library dir so it may be exec'd)   │
@@ -94,7 +96,9 @@ without changing the rest of the app.
 | Serial Monitor (baud, line ending, timestamps, autoscroll, DTR/RTS) | Done |
 | Serial Plotter (IDE 2 format: `1 2 3`, `a:1,b:2`, up to 16 series, pause, window size, legend toggles) | Done |
 | Upload: ESP32, S2, S3, C2, C3, C5, C6, C61, H2, P4 over USB-UART bridges and native USB-Serial/JTAG; 1200 bps touch for TinyUSB boards | Done (ROM loader) |
-| Upload: AVR via STK500v1 (Uno, Nano, Pro Mini, Duemilanove) | Done |
+| Upload: AVR via STK500v1 (Uno, Nano, Pro Mini, Duemilanove), STK500v2 (Mega 2560, Mega ADK) and AVR109 (Leonardo, Micro, Pro Micro) | Done |
+| Upload: ESP8266 (NodeMCU, D1 mini) at 115200 baud, checked by block checksums | Done |
+| Errors of a failed build: a bar to step through them, a tap goes to the line, underlined in the editor, search for a missing library | Done |
 | Upload: ESP32 over Wi-Fi (ArduinoOTA via arduino-cli/espota) | Done |
 | Export compiled binary (share .merged.bin / .hex / .uf2) | Done |
 | Adaptive layout: bottom bar / navigation rail; side-by-side panes in landscape and on tablets; editor above the hinge and monitor below in tabletop posture; panes on either side of a separating hinge | Done |
@@ -102,14 +106,14 @@ without changing the rest of the app.
 | Foreground service so long installs survive backgrounding | Done |
 | Code intelligence (clangd / arduino-language-server, go-to-definition, live errors) | Planned |
 | Debugger (OpenOCD + GDB) | Planned |
-| Upload for SAMD (bossac), RP2040 (UF2), Leonardo/Micro (AVR109), Mega 2560 (STK500v2), ESP8266, STM32 | Planned — compile works; use "Export compiled binary" meanwhile |
+| Upload for SAMD (bossac), RP2040 (UF2), STM32 | Planned — compile works; use "Export compiled binary" meanwhile |
 | Flasher stub for faster ESP32 uploads and "Erase all flash" | Planned |
 
 Boards: **compiling** works for any core that publishes Linux ARM64 (aarch64) tools —
 the same requirement as running Arduino IDE 2 on a 64-bit Raspberry Pi. Arduino AVR and
 SAMD, ESP32, ESP8266, RP2040/RP2350 (Earle Philhower) and STM32duino all do.
-**Uploading** from the phone is implemented for the ESP32 family and classic AVR boards
-today (see the table).
+**Uploading** from the phone is implemented for the ESP32 family, the ESP8266 and the AVR
+boards of Arduino (see the table).
 
 ## Getting the APK
 
@@ -168,14 +172,14 @@ holds the signing key in Base64. Without it, or with another key than the latest
 app/src/main/java/com/l0gic0l/anduino/
   env/       proot runner, rootfs download/extract, first-run bootstrap
   cli/       arduino-cli wrapper and its JSON models
-  flash/     ESP ROM-loader flasher, STK500v1, Intel HEX, flash plan parsing
+  flash/     ESP ROM-loader flasher, ESP8266 and AVR uploaders, Intel HEX, flash plan parsing
   usb/       USB serial enumeration, permission, transport
   serial/    serial monitor session, line assembly, plotter parser and data
   core/      preferences, console log, job manager, compile/upload orchestration
   service/   foreground service for long jobs
   data/      the look: accent, palette, contrast, corners, motion
   ui/        Compose screens (code, sketchbook, serial, managers, settings, setup) and the shared theme and motion
-app/src/test/  unit tests (simulated ESP ROM bootloader and Optiboot, parsers) and tests of the screens
+app/src/test/  unit tests (simulated ESP, Uno, Mega and Leonardo bootloaders, parsers) and tests of the screens
 ```
 
 ## Licences

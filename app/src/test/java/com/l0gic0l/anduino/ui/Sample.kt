@@ -53,6 +53,11 @@ END
 {"library":{"name":"PubSubClient","install_dir":"/lib/PubSubClient"},"examples":["/lib/PubSubClient/examples/mqtt_basic"]}]}
 END
 ;;
+*" compile "*) for a; do case "${'$'}a" in */SmartDial) last="${'$'}a" ;; esac; done
+echo 'Compiling sketch...'
+echo "${'$'}last/SmartDial.ino:7:11: error: 'LEDD' was not declared in this scope" >&2
+echo "${'$'}last/SmartDial.ino:13:13: error: expected ';' before 'delay'" >&2
+exit 1 ;;
 *) echo '{}' ;;
 esac
 """.trimStart()

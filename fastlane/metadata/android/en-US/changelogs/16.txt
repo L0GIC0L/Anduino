@@ -1,0 +1,5 @@
+Uploads from the phone now reach more boards: Mega 2560 and Mega ADK, Leonardo, Micro and other boards with an ATmega32U4, and the ESP8266 (NodeMCU, D1 mini).
+
+A failed build shows its errors in a bar above the code. Tap one to go to its line, or step through them with the arrows. The places are underlined in the editor, and error lines in the output can be tapped too. If a header is missing, "Find library" searches for it.
+
+Uploads to a Mega with an ATmega1280 use the right page size.

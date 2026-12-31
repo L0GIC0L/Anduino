@@ -2,6 +2,8 @@ package com.l0gic0l.anduino.ui
 
 import android.app.Application
 import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.assertIsDisplayed
@@ -17,6 +19,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.core.view.children
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.l0gic0l.anduino.AppContainer
 import com.l0gic0l.anduino.core.ConsoleKind
@@ -27,6 +30,7 @@ import com.l0gic0l.anduino.data.PaletteStyle
 import com.l0gic0l.anduino.data.ThemeMode
 import com.l0gic0l.anduino.data.UiPrefs
 import com.l0gic0l.anduino.ui.adaptive.Fold
+import io.github.rosemoe.sora.widget.CodeEditor
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -156,6 +160,29 @@ class AppTest {
     @Test fun dark() = tour("dark", LIGHT.copy(theme = ThemeMode.DARK))
 
     @Test fun another() = tour("another", LIGHT.copy(theme = ThemeMode.DARK, pureBlack = true, accent = AccentColor.RED, palette = PaletteStyle.PLAYFUL, corners = Corners.SHARP))
+
+    @Test
+    fun aFailedBuildLeadsToTheLine() {
+        cli = SAMPLE_CLI
+        open()
+        compose.onNodeWithContentDescription("Verify").performClick()
+        until { c.jobs.current.value == null && c.build.problems.value.isNotEmpty() }
+        compose.onNodeWithText("SmartDial.ino, line 7 · 1 of 2").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Next error").performClick()
+        compose.onNodeWithText("SmartDial.ino, line 13 · 2 of 2").assertIsDisplayed()
+        val editor = editor()
+        until { editor.cursor.leftLine == 12 }
+        assertEquals(12, editor.cursor.leftColumn)
+        until { editor.diagnostics?.regions?.size == 2 }
+        picture("light-problems")
+        compose.onNodeWithContentDescription("Dismiss errors").performClick()
+        until { editor.diagnostics == null }
+    }
+
+    private fun editor(): CodeEditor {
+        fun find(view: View): CodeEditor? = view as? CodeEditor ?: (view as? ViewGroup)?.children?.firstNotNullOfOrNull(::find)
+        return find(compose.activity.window.decorView)!!
+    }
 
     @Test
     fun setupShowsUntilTheEnvironmentIsThere() {

@@ -66,7 +66,7 @@ import com.l0gic0l.anduino.ui.theme.corner
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ManagerScreen(vm: ManagerViewModel, initialTab: Int = 0) {
+fun ManagerScreen(vm: ManagerViewModel, initialTab: Int = 0, search: String = "", onSearched: () -> Unit = {}) {
     var tab by rememberSaveable { mutableIntStateOf(initialTab) }
     LaunchedEffect(initialTab) { tab = initialTab }
     val job by vm.job.collectAsStateWithLifecycle()
@@ -91,7 +91,7 @@ fun ManagerScreen(vm: ManagerViewModel, initialTab: Int = 0) {
             Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("Boards") })
             Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("Libraries") })
         }
-        TabPages(tab) { if (it == 0) BoardsTab(vm, busy = job != null) else LibrariesTab(vm, busy = job != null) }
+        TabPages(tab) { if (it == 0) BoardsTab(vm, busy = job != null) else LibrariesTab(vm, busy = job != null, search, onSearched) }
     }
 }
 
@@ -189,13 +189,22 @@ private fun PlatformCard(p: PlatformSummary, busy: Boolean, vm: ManagerViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LibrariesTab(vm: ManagerViewModel, busy: Boolean) {
+private fun LibrariesTab(vm: ManagerViewModel, busy: Boolean, search: String, onSearched: () -> Unit) {
     var mode by rememberSaveable { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
     val installed by vm.installedLibs.collectAsStateWithLifecycle()
     val results by vm.libResults.collectAsStateWithLifecycle()
     val searching by vm.libSearching.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.loadInstalledLibs() }
+    // A library that the sketch is missing.
+    LaunchedEffect(search) {
+        if (search.isNotEmpty()) {
+            mode = 1
+            query = search
+            vm.searchLibraries(search)
+            onSearched()
+        }
+    }
     val installedVersions = installed.orEmpty().associate { (it.library?.name ?: "") to (it.library?.version ?: "") }
 
     Column(Modifier.fillMaxSize()) {

@@ -11,6 +11,7 @@ import com.l0gic0l.anduino.cli.Fqbn
 import com.l0gic0l.anduino.cli.LibraryExamples
 import com.l0gic0l.anduino.core.BuildActions
 import com.l0gic0l.anduino.core.JobScope
+import com.l0gic0l.anduino.core.Problem
 import com.l0gic0l.anduino.sketch.SafImport
 import com.l0gic0l.anduino.sketch.SketchInfo
 import io.github.rosemoe.sora.text.Content
@@ -53,6 +54,11 @@ class IdeViewModel(private val c: AppContainer) : ViewModel() {
     val ports = c.usbPorts.ports
     val job = c.jobs.current
     val console = c.console.entries
+    val problems = c.build.problems
+
+    private val _jump = MutableStateFlow<Problem?>(null)
+    /** Where the editor should go next. */
+    val jump: StateFlow<Problem?> = _jump.asStateFlow()
 
     private val _boards = MutableStateFlow<List<BoardListItem>?>(null)
     val boards: StateFlow<List<BoardListItem>?> = _boards.asStateFlow()
@@ -112,6 +118,21 @@ class IdeViewModel(private val c: AppContainer) : ViewModel() {
         _currentIndex.value = index.coerceIn(0, (_files.value.size - 1).coerceAtLeast(0))
     }
 
+    /** Shows the place of [problem]; false when it is not in this sketch. */
+    fun goTo(problem: Problem): Boolean {
+        val index = _files.value.indexOfFirst { File(problem.path).name == it.name && problem.path.endsWith("/${_sketchDir.value?.name}/${it.name}") }
+        if (index < 0) return false
+        selectFile(index)
+        _jump.value = problem
+        return true
+    }
+
+    fun jumped() {
+        _jump.value = null
+    }
+
+    fun clearProblems() = c.build.clearProblems()
+
     fun markDirty(file: File) {
         if (file !in _dirty.value) _dirty.value = _dirty.value + file
     }
@@ -139,6 +160,8 @@ class IdeViewModel(private val c: AppContainer) : ViewModel() {
 
     private fun openSketchNow(dir: File) {
         synchronized(contents) { contents.clear() }
+        c.build.clearProblems()
+        _jump.value = null
         _dirty.value = emptySet()
         _files.value = c.sketches.files(dir)
         _currentIndex.value = 0

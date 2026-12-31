@@ -10,7 +10,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.AndroidView
+import com.l0gic0l.anduino.core.Problem
 import io.github.rosemoe.sora.event.ContentChangeEvent
+import io.github.rosemoe.sora.lang.diagnostic.DiagnosticDetail
+import io.github.rosemoe.sora.lang.diagnostic.DiagnosticProvider
+import io.github.rosemoe.sora.lang.diagnostic.DiagnosticRegion
+import io.github.rosemoe.sora.lang.diagnostic.DiagnosticsContainer
 import io.github.rosemoe.sora.langs.textmate.TextMateColorScheme
 import io.github.rosemoe.sora.langs.textmate.TextMateLanguage
 import io.github.rosemoe.sora.langs.textmate.registry.FileProviderRegistry
@@ -22,6 +27,7 @@ import io.github.rosemoe.sora.text.Content
 import io.github.rosemoe.sora.widget.CodeEditor
 import io.github.rosemoe.sora.widget.schemes.EditorColorScheme
 import io.github.rosemoe.sora.widget.subscribeAlways
+import kotlinx.coroutines.awaitCancellation
 import org.eclipse.tm4e.core.registry.IThemeSource
 
 /** One-time TextMate registry setup (grammars and the two VS Code themes from assets). */
@@ -57,7 +63,7 @@ object EditorSetup {
         // Every color used below: the accent, the palette and the contrast may each change some of them alone.
         val key = listOf(
             dark, c.surface, c.onSurface, c.onSurfaceVariant, c.primary, c.outline, c.outlineVariant,
-            c.tertiaryContainer, c.secondaryContainer, c.surfaceContainerHigh,
+            c.tertiaryContainer, c.secondaryContainer, c.surfaceContainerHigh, c.error, c.tertiary,
         )
         val last = editor.tag as? List<*>
         if (last == key) return
@@ -86,6 +92,11 @@ object EditorSetup {
         set(EditorColorScheme.COMPLETION_WND_TEXT_SECONDARY, c.onSurfaceVariant)
         set(EditorColorScheme.COMPLETION_WND_ITEM_CURRENT, c.secondaryContainer)
         set(EditorColorScheme.TEXT_ACTION_WINDOW_BACKGROUND, c.surfaceContainerHigh)
+        set(EditorColorScheme.PROBLEM_ERROR, c.error)
+        set(EditorColorScheme.PROBLEM_WARNING, c.tertiary)
+        set(EditorColorScheme.DIAGNOSTIC_TOOLTIP_BACKGROUND, c.surfaceContainerHigh)
+        set(EditorColorScheme.DIAGNOSTIC_TOOLTIP_BRIEF_MSG, c.onSurface)
+        set(EditorColorScheme.DIAGNOSTIC_TOOLTIP_DETAILED_MSG, c.onSurfaceVariant)
         set(EditorColorScheme.TEXT_ACTION_WINDOW_ICON_COLOR, c.onSurface)
         editor.invalidate()
     }
@@ -117,6 +128,39 @@ object EditorSetup {
         "continue", "goto", "sizeof", "new", "delete", "nullptr", "true", "false", "this",
         "#include", "#define", "#ifdef", "#ifndef", "#endif", "#pragma",
     )
+}
+
+/** Underlines [problems], which belong to the text that [editor] shows, until this is cancelled. */
+suspend fun showProblems(editor: CodeEditor, problems: List<Problem>): Nothing {
+    val provider = object : DiagnosticProvider {
+        override fun provideDiagnostics(container: DiagnosticsContainer) = container.addDiagnostics(problems.mapNotNull { regionOf(editor.text, it) })
+    }
+    try {
+        editor.registerDiagnosticProvider(provider)
+        awaitCancellation()
+    } finally {
+        editor.unregisterDiagnosticProvider(provider)
+        if (!editor.isReleased) editor.invalidateDiagnostics()
+    }
+}
+
+private fun regionOf(text: Content, problem: Problem): DiagnosticRegion? {
+    if (problem.line !in 1..text.lineCount) return null
+    val line = text.getLine(problem.line - 1)
+    val from = (problem.column - 1).coerceIn(0, line.length)
+    // The word at that place, or one character.
+    val to = (from until line.length).firstOrNull { !line[it].isLetterOrDigit() && line[it] != '_' }?.let { maxOf(it, from + 1) } ?: line.length
+    return DiagnosticRegion(
+        text.getCharIndex(problem.line - 1, if (from == to) maxOf(0, from - 1) else from), text.getCharIndex(problem.line - 1, to),
+        if (problem.isError) DiagnosticRegion.SEVERITY_ERROR else DiagnosticRegion.SEVERITY_WARNING, 0L, DiagnosticDetail(problem.message, null, null, null),
+    )
+}
+
+/** Puts the cursor where [problem] is and scrolls there. */
+fun moveTo(editor: CodeEditor, problem: Problem) {
+    val line = (problem.line - 1).coerceIn(0, editor.text.lineCount - 1)
+    editor.setSelection(line, (problem.column - 1).coerceIn(0, editor.text.getColumnCount(line)))
+    editor.ensureSelectionVisible()
 }
 
 /**
