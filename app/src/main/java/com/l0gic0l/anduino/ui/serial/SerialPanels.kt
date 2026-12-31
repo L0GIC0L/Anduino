@@ -1,5 +1,10 @@
 package com.l0gic0l.anduino.ui.serial
 
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
@@ -27,10 +32,15 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Usb
 import androidx.compose.material.icons.filled.UsbOff
 import androidx.compose.material3.AssistChip
@@ -54,6 +64,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,6 +74,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -75,11 +88,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.l0gic0l.anduino.serial.LineEnding
 import com.l0gic0l.anduino.serial.MonitorState
 import com.l0gic0l.anduino.serial.PlotSnapshot
+import com.l0gic0l.anduino.serial.SerialExport
 import com.l0gic0l.anduino.ui.theme.MonoFamily
 import com.l0gic0l.anduino.ui.theme.corner
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 /**
  * Port, baud and connect controls shared by the monitor and plotter. On a narrow screen they scroll,
@@ -95,6 +110,25 @@ fun SerialToolbar(vm: SerialViewModel, modifier: Modifier = Modifier, wrap: Bool
     var baudMenu by remember { mutableStateOf(false) }
     var moreMenu by remember { mutableStateOf(false) }
     val connected = state is MonitorState.Connected
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // Taken when the menu is tapped, as a board may go on sending while a place for the file is chosen.
+    var toSave by remember { mutableStateOf<String?>(null) }
+    val saved: (Uri?) -> Unit = { uri ->
+        val text = toSave
+        toSave = null
+        if (uri != null && text != null) vm.write(context, uri, text)
+    }
+    val saveLog = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain"), saved)
+    val saveCsv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv"), saved)
+    fun share(name: String, type: String, text: String) {
+        scope.launch {
+            val send = Intent(Intent.ACTION_SEND).setType(type)
+                .putExtra(Intent.EXTRA_STREAM, vm.shared(context, name, text))
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            context.startActivity(Intent.createChooser(send, name))
+        }
+    }
     val source: @Composable () -> Unit = {
         Box {
             val label = ports.firstOrNull { it.deviceName == selected }?.label
@@ -158,8 +192,15 @@ fun SerialToolbar(vm: SerialViewModel, modifier: Modifier = Modifier, wrap: Bool
             DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
                 CheckItem("Show timestamps", timestamps) { vm.setTimestamps(it) }
                 CheckItem("Autoscroll", autoScroll) { vm.setAutoScroll(it) }
+                val filter by vm.filter.collectAsStateWithLifecycle()
+                CheckItem("Filter lines", filter != null) { moreMenu = false; vm.setFilter(if (it) "" else null) }
                 CheckItem("DTR asserted", dtr) { dtr = it; vm.setDtr(it) }
                 CheckItem("RTS asserted", rts) { rts = it; vm.setRts(it) }
+                HorizontalDivider()
+                ExportItem("Save log", Icons.Default.Save) { moreMenu = false; vm.logText()?.let { toSave = it; saveLog.launch(fileName("txt")) } }
+                ExportItem("Share log", Icons.Default.Share) { moreMenu = false; vm.logText()?.let { share(fileName("txt"), "text/plain", it) } }
+                ExportItem("Save plot data (CSV)", Icons.Default.Save) { moreMenu = false; vm.plotCsv()?.let { toSave = it; saveCsv.launch(fileName("csv")) } }
+                ExportItem("Share plot data (CSV)", Icons.Default.Share) { moreMenu = false; vm.plotCsv()?.let { share(fileName("csv"), "text/csv", it) } }
             }
         }
     }
@@ -191,6 +232,12 @@ fun SerialToolbar(vm: SerialViewModel, modifier: Modifier = Modifier, wrap: Bool
     }
 }
 
+private fun fileName(extension: String) = "serial-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + "." + extension
+
+@Composable
+private fun ExportItem(text: String, icon: ImageVector, onClick: () -> Unit) =
+    DropdownMenuItem(text = { Text(text) }, leadingIcon = { Icon(icon, null) }, onClick = onClick)
+
 @Composable
 private fun CheckItem(text: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     DropdownMenuItem(
@@ -203,22 +250,39 @@ private fun CheckItem(text: String, checked: Boolean, onChange: (Boolean) -> Uni
 /** The Serial Monitor: received lines plus a send box. */
 @Composable
 fun MonitorPanel(vm: SerialViewModel, modifier: Modifier = Modifier) {
-    val lines by vm.lines.collectAsStateWithLifecycle()
-    val partial by vm.partial.collectAsStateWithLifecycle()
+    val all by vm.lines.collectAsStateWithLifecycle()
+    val filter by vm.filter.collectAsStateWithLifecycle()
+    val wanted = filter.orEmpty()
+    val lines = remember(all, wanted) { if (wanted.isEmpty()) all else all.filter { it.text.contains(wanted, ignoreCase = true) } }
+    val received by vm.partial.collectAsStateWithLifecycle()
+    val partial = if (wanted.isEmpty() || received.contains(wanted, ignoreCase = true)) received else ""
     val timestamps by vm.timestamps.collectAsStateWithLifecycle()
     val autoScroll by vm.autoScroll.collectAsStateWithLifecycle()
     val state by vm.state.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
-    val timeFormat = remember { SimpleDateFormat("HH:mm:ss.SSS", Locale.US) }
+    val timeFormat = remember { SimpleDateFormat(SerialExport.TIME_FORMAT, Locale.US) }
     LaunchedEffect(lines.lastOrNull()?.id, partial, autoScroll) {
         val count = lines.size + if (partial.isNotEmpty()) 1 else 0
         if (autoScroll && count > 0) listState.scrollToItem(count - 1)
     }
     Column(modifier) {
+        AnimatedVisibility(filter != null) {
+            OutlinedTextField(
+                value = wanted,
+                onValueChange = vm::setFilter,
+                singleLine = true,
+                placeholder = { Text("Show lines with…") },
+                leadingIcon = { Icon(Icons.Default.FilterList, null) },
+                suffix = { if (wanted.isNotEmpty()) Text("${lines.size} of ${all.size}", style = MaterialTheme.typography.labelMedium) },
+                trailingIcon = { IconButton(onClick = { vm.setFilter(null) }) { Icon(Icons.Default.Close, "Close the filter") } },
+                shape = corner(24.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
         SelectionContainer(Modifier.weight(1f)) {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
                 items(lines, key = { it.id }) { line ->
-                    val prefix = if (timestamps) timeFormat.format(Date(line.timeMillis)) + (if (line.outgoing) " <- " else " -> ") else ""
+                    val prefix = SerialExport.stamp(line, timestamps, timeFormat)
                     Text(
                         prefix + line.text,
                         fontFamily = MonoFamily,
@@ -244,6 +308,8 @@ private fun SendBar(enabled: Boolean, vm: SerialViewModel) {
     var text by rememberSaveable { mutableStateOf("") }
     val ending by vm.lineEnding.collectAsStateWithLifecycle()
     var endingMenu by remember { mutableStateOf(false) }
+    val sent by vm.sent.collectAsStateWithLifecycle()
+    var sentMenu by remember { mutableStateOf(false) }
     val send = {
         vm.send(text)
         text = ""
@@ -258,6 +324,19 @@ private fun SendBar(enabled: Boolean, vm: SerialViewModel) {
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { send() }),
             shape = corner(24.dp),
+            trailingIcon = if (sent.isEmpty()) null else {
+                {
+                    IconButton(onClick = { sentMenu = true }, enabled = enabled) { Icon(Icons.Default.History, "Sent before") }
+                    DropdownMenu(expanded = sentMenu, onDismissRequest = { sentMenu = false }) {
+                        sent.forEach { s ->
+                            DropdownMenuItem(
+                                text = { Text(s, fontFamily = MonoFamily, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                onClick = { text = s; sentMenu = false },
+                            )
+                        }
+                    }
+                }
+            },
             modifier = Modifier.weight(1f),
         )
         Box {

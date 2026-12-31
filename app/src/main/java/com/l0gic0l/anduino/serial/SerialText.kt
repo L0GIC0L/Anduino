@@ -111,12 +111,13 @@ class PlotterData(capacity: Int = 500) {
 
     /** Ring of rows; row[i] belongs to labels[i]. */
     private val rows = ArrayDeque<FloatArray>()
+    private val times = ArrayDeque<Long>()
     var totalSamples: Long = 0
         private set
 
     val size: Int get() = rows.size
 
-    fun add(values: List<Pair<String, Float>>) {
+    fun add(values: List<Pair<String, Float>>, timeMillis: Long = 0) {
         if (values.isEmpty()) return
         for ((label, _) in values) {
             if (label !in _labels && _labels.size < MAX_SERIES) _labels += label
@@ -127,6 +128,7 @@ class PlotterData(capacity: Int = 500) {
             if (idx >= 0) row[idx] = v
         }
         rows.addLast(row)
+        times.addLast(timeMillis)
         totalSamples++
         trim()
     }
@@ -152,15 +154,19 @@ class PlotterData(capacity: Int = 500) {
 
     fun clear() {
         rows.clear()
+        times.clear()
         _labels.clear()
         totalSamples = 0
     }
 
     /** Immutable copy for drawing (rows are never mutated after being added). */
-    fun snapshot(): PlotSnapshot = PlotSnapshot(_labels.toList(), rows.toList(), capacity)
+    fun snapshot(): PlotSnapshot = PlotSnapshot(_labels.toList(), rows.toList(), capacity, times.toList())
 
     private fun trim() {
-        while (rows.size > capacity) rows.removeFirst()
+        while (rows.size > capacity) {
+            rows.removeFirst()
+            times.removeFirst()
+        }
     }
 
     companion object {
@@ -168,7 +174,13 @@ class PlotterData(capacity: Int = 500) {
     }
 }
 
-class PlotSnapshot(val labels: List<String>, val rows: List<FloatArray>, val capacity: Int) {
+class PlotSnapshot(
+    val labels: List<String>,
+    val rows: List<FloatArray>,
+    val capacity: Int,
+    /** When each row came in. */
+    val times: List<Long>,
+) {
     fun range(visible: (Int) -> Boolean): Pair<Float, Float>? {
         var lo = Float.POSITIVE_INFINITY
         var hi = Float.NEGATIVE_INFINITY

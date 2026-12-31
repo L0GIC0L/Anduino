@@ -1,0 +1,3 @@
+Save or share what the serial monitor received, and the plotter's data as a CSV file.
+
+Filter the monitor to the lines you look for, and pick a message you sent before to send it again.

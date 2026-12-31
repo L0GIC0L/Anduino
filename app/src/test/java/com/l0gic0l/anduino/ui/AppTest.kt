@@ -308,4 +308,33 @@ class AppTest {
     private companion object {
         val LIGHT = UiPrefs(theme = ThemeMode.LIGHT, dynamicColor = false)
     }
+
+    @Test
+    fun theMonitorIsFilteredAndSaved() {
+        open()
+        tap("Serial")
+        receiveReadings(c.monitor)
+        until { compose.onAllNodesWithText("temp:", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.waitForIdle()
+        picture("serial-menu")
+        tap("Filter lines")
+        compose.onNodeWithText("Show lines with…").performTextInput("TEMP:22.0")
+        compose.waitForIdle()
+        val count = c.monitor.lines.value.count { "temp:22.0" in it.text }
+        assertTrue("$count", count in 1..119)
+        compose.onNodeWithText("$count of 120").assertIsDisplayed()
+        picture("serial-filter")
+        compose.onNodeWithContentDescription("Close the filter").performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.waitForIdle()
+        tap("Share plot data (CSV)")
+        val export = compose.activity.cacheDir.resolve("export")
+        until { export.listFiles().orEmpty().any { it.extension == "csv" && it.length() > 0 } }
+        val csv = export.listFiles()!!.first { it.extension == "csv" }.readLines()
+        assertEquals("ms,temp,hum", csv[0])
+        assertEquals(121, csv.size)
+    }
 }

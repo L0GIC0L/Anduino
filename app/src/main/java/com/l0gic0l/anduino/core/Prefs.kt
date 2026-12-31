@@ -71,6 +71,8 @@ class Prefs(context: Context) {
     val lineEnding = enum("line_ending", LineEnding.LF)
     val showTimestamps = bool("timestamps", false)
     val autoScroll = bool("autoscroll", true)
+    /** The last messages sent, newest first, one per line. */
+    val sentMessages = string("sent_messages", "")
     val plotterWindow = int("plotter_window", 500)
 
     // Appearance / editor
