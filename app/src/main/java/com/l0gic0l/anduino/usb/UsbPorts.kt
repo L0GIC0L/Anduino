@@ -5,7 +5,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbDeviceConnection
+import android.hardware.usb.UsbEndpoint
+import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.os.Build
 import androidx.core.content.ContextCompat
@@ -16,6 +20,8 @@ import com.hoho.android.usbserial.driver.ProlificSerialDriver
 import com.hoho.android.usbserial.driver.UsbSerialDriver
 import com.hoho.android.usbserial.driver.UsbSerialPort
 import com.hoho.android.usbserial.driver.UsbSerialProber
+import com.l0gic0l.anduino.flash.PicoBoot
+import com.l0gic0l.anduino.flash.PicoTransport
 import com.l0gic0l.anduino.flash.SerialTransport
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
@@ -81,6 +87,15 @@ class UsbPorts(private val context: Context) {
                 detail = "%04X:%04X · %s".format(d.vendorId, d.productId, d.deviceName.substringAfter("/dev/bus/usb/")),
                 hasPermission = usbManager.hasPermission(d),
             )
+        } + usbManager.deviceList.values.filter { PicoBoot.isBootLoader(it.vendorId, it.productId) }.map { d ->
+            UsbPortInfo(
+                deviceName = d.deviceName,
+                vendorId = d.vendorId,
+                productId = d.productId,
+                label = if (d.productId == PicoBoot.PRODUCT_RP2350) "RP2350 boot loader" else "RP2040 boot loader",
+                detail = "%04X:%04X · ready for an upload".format(d.vendorId, d.productId),
+                hasPermission = usbManager.hasPermission(d),
+            )
         }
     }
 
@@ -134,15 +149,34 @@ class UsbPorts(private val context: Context) {
         return UsbSerialTransport(port)
     }
 
+    /** Opens the boot loader of a Raspberry Pi Pico or a like board. */
+    suspend fun openPico(deviceName: String): UsbPicoTransport {
+        val device = findDevice(deviceName) ?: throw IOException("USB device is no longer connected")
+        if (!requestPermission(device)) throw IOException("USB permission denied")
+        // The other interface is the drive, which stays Android's.
+        val usbInterface = (0 until device.interfaceCount).map(device::getInterface).firstOrNull { it.interfaceClass == UsbConstants.USB_CLASS_VENDOR_SPEC }
+            ?: throw IOException("The boot loader does not offer its upload interface")
+        val endpoints = (0 until usbInterface.endpointCount).map(usbInterface::getEndpoint).filter { it.type == UsbConstants.USB_ENDPOINT_XFER_BULK }
+        val out = endpoints.firstOrNull { it.direction == UsbConstants.USB_DIR_OUT }
+        val back = endpoints.firstOrNull { it.direction == UsbConstants.USB_DIR_IN }
+        if (out == null || back == null) throw IOException("The boot loader does not offer its upload interface")
+        val connection = usbManager.openDevice(device) ?: throw IOException("Could not open USB device")
+        if (!connection.claimInterface(usbInterface, true)) {
+            connection.close()
+            throw IOException("Another app is using the board")
+        }
+        return UsbPicoTransport(connection, usbInterface, out, back, device.productId == PicoBoot.PRODUCT_RP2350)
+    }
+
     /**
      * Waits for a USB serial device that is not in [before] to appear (used after a
      * 1200 bps "touch" makes the board re-enumerate in bootloader mode).
      */
-    suspend fun awaitNewPort(before: Set<String>, timeoutMs: Long = 10_000): UsbPortInfo? {
+    suspend fun awaitNewPort(before: Set<String>, isWanted: (UsbPortInfo) -> Boolean = { true }, timeoutMs: Long = 10_000): UsbPortInfo? {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
             refresh()
-            ports.value.firstOrNull { it.deviceName !in before }?.let { return it }
+            ports.value.firstOrNull { it.deviceName !in before && isWanted(it) }?.let { return it }
             delay(250)
         }
         return null
@@ -154,6 +188,42 @@ class UsbPorts(private val context: Context) {
 
     companion object {
         private const val ACTION_PERMISSION = "com.l0gic0l.anduino.USB_PERMISSION"
+    }
+}
+
+/** [PicoTransport] over Android's USB. */
+class UsbPicoTransport(
+    private val connection: UsbDeviceConnection,
+    private val usbInterface: UsbInterface,
+    private val out: UsbEndpoint,
+    private val back: UsbEndpoint,
+    override val rp2350: Boolean,
+) : PicoTransport {
+    override fun write(data: ByteArray, timeoutMs: Int) {
+        if (connection.bulkTransfer(out, data, data.size, timeoutMs) != data.size) throw IOException("USB transfer failed")
+    }
+
+    override fun awaitEnd(timeoutMs: Int) {
+        if (connection.bulkTransfer(back, ByteArray(back.maxPacketSize), back.maxPacketSize, timeoutMs) < 0) throw IOException("No answer")
+    }
+
+    override fun status(): ByteArray? {
+        val status = ByteArray(16)
+        return status.takeIf { connection.controlTransfer(0xC1, GET_COMMAND_STATUS, 0, usbInterface.id, status, status.size, 1000) == status.size }
+    }
+
+    override fun reset() {
+        connection.controlTransfer(0x41, INTERFACE_RESET, 0, usbInterface.id, null, 0, 1000)
+    }
+
+    fun close() {
+        runCatching { connection.releaseInterface(usbInterface) }
+        runCatching { connection.close() }
+    }
+
+    private companion object {
+        const val INTERFACE_RESET = 0x41
+        const val GET_COMMAND_STATUS = 0x42
     }
 }
 

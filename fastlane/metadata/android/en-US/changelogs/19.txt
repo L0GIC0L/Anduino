@@ -1,0 +1,1 @@
+Upload to the Raspberry Pi Pico, Pico 2 and other boards with an RP2040 or RP2350, straight over USB. There is no file to copy to a drive. A new board, or one whose sketch hangs, needs BOOTSEL held while it is plugged in.

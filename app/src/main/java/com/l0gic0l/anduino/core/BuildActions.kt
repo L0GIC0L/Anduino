@@ -10,13 +10,16 @@ import com.l0gic0l.anduino.flash.EspFlashPlan
 import com.l0gic0l.anduino.flash.EspLoader
 import com.l0gic0l.anduino.flash.FlashPlanParser
 import com.l0gic0l.anduino.flash.IntelHex
+import com.l0gic0l.anduino.flash.PicoBoot
 import com.l0gic0l.anduino.flash.SerialTransport
 import com.l0gic0l.anduino.flash.Stk500v1
 import com.l0gic0l.anduino.flash.Stk500v2
+import com.l0gic0l.anduino.flash.Uf2
 import com.l0gic0l.anduino.flash.UploadCancelledException
 import com.l0gic0l.anduino.flash.UploadException
 import com.l0gic0l.anduino.flash.avrPageSize
 import com.l0gic0l.anduino.serial.SerialMonitor
+import com.l0gic0l.anduino.usb.UsbPortInfo
 import com.l0gic0l.anduino.usb.UsbPorts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -124,6 +127,7 @@ class BuildActions(
                 tool.startsWith("esptool") -> uploadEsp(job, props, buildPath, port)
                 tool == "avrdude" && AvrProtocol.of(protocol) != null ->
                     uploadAvr(job, props, buildPath, port, AvrProtocol.of(protocol)!!)
+                tool in PICO_TOOLS -> uploadPico(job, props, buildPath, port)
                 else -> throw UploadException(
                     "This board uploads with \"$tool\" ($protocol), which has no Android implementation yet. " +
                         "The compiled files are in ${env.hostPath(buildPath)}; use Export binary to share them.",
@@ -255,6 +259,33 @@ class BuildActions(
         }
     }
 
+    // ------------------------------------------------------------------ RP2040 and RP2350
+
+    private suspend fun uploadPico(job: JobScope, props: Map<String, String>, buildPath: String, port: String) {
+        val image = Uf2.parse(output(props, buildPath, "uf2").readBytes())
+        var device = port
+        val inBootLoader = usbPorts.ports.value.firstOrNull { it.deviceName == port }?.let { PicoBoot.isBootLoader(it.vendorId, it.productId) } == true
+        if (!inBootLoader) {
+            console.info("The board comes back as another USB device now. If Android asks, allow it.")
+            device = touch(
+                job, props + ("upload.wait_for_upload_port" to "true"), port,
+                "Unplug it, hold BOOTSEL while you plug it in again, then retry.",
+            ) { PicoBoot.isBootLoader(it.vendorId, it.productId) }
+        }
+        job.step("Uploading ${image.size / 1024} KB")
+        val transport = usbPorts.openPico(device)
+        val coroutineJob = coroutineContext[Job]
+        try {
+            withContext(Dispatchers.IO) {
+                PicoBoot(transport) { if (coroutineJob?.isActive == false) throw UploadCancelledException() }
+                    .upload(image) { job.step("Writing flash", it) }
+            }
+            console.success("Upload complete.")
+        } finally {
+            transport.close()
+        }
+    }
+
     // ------------------------------------------------------------------ shared
 
     private fun output(props: Map<String, String>, buildPath: String, extension: String): File {
@@ -266,13 +297,13 @@ class BuildActions(
      * Opens and closes [port] at 1200 bps, which tells boards with native USB to restart in their bootloader. Returns
      * the port of the bootloader, which most of them show as a new device.
      */
-    private suspend fun touch(job: JobScope, props: Map<String, String>, port: String, hint: String): String {
+    private suspend fun touch(job: JobScope, props: Map<String, String>, port: String, hint: String, isWanted: (UsbPortInfo) -> Boolean = { true }): String {
         job.step("Resetting board into bootloader (1200 bps touch)")
         val before = usbPorts.ports.value.map { it.deviceName }.toSet() - port
         runCatching { usbPorts.open(port, 1200).apply { setDtr(false) }.close() }
         delay(500)
         if (props["upload.wait_for_upload_port"] != "true") return port
-        return usbPorts.awaitNewPort(before)?.deviceName ?: throw UploadException("Board did not reappear in bootloader mode. $hint")
+        return usbPorts.awaitNewPort(before, isWanted)?.deviceName ?: throw UploadException("Board did not reappear in bootloader mode. $hint")
     }
 
     private suspend fun withUploader(port: String, baud: Int, block: (SerialTransport, checkCancelled: () -> Unit) -> Unit) {
@@ -297,6 +328,8 @@ class BuildActions(
 
     companion object {
         const val OTA_PREFIX = "ota:"
+        /** What the cores for the Raspberry Pi Pico upload with. */
+        private val PICO_TOOLS = setOf("uf2conv", "rp2040load", "picotool")
 
         fun formatDuration(seconds: Long): String =
             if (seconds < 60) "$seconds s" else "%d min %02d s".format(seconds / 60, seconds % 60)
