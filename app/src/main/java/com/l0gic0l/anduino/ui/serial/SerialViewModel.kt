@@ -1,5 +1,7 @@
 package com.l0gic0l.anduino.ui.serial
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import androidx.core.content.FileProvider
@@ -7,6 +9,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.l0gic0l.anduino.AppContainer
 import com.l0gic0l.anduino.core.BuildActions
+import com.l0gic0l.anduino.core.CrashReport
 import com.l0gic0l.anduino.serial.LineEnding
 import com.l0gic0l.anduino.serial.MonitorState
 import com.l0gic0l.anduino.serial.PlotSnapshot
@@ -24,6 +27,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 
 class SerialViewModel(private val c: AppContainer) : ViewModel() {
     private val prefs = c.prefs
@@ -118,6 +122,49 @@ class SerialViewModel(private val c: AppContainer) : ViewModel() {
         val file = File(context.cacheDir, "export").apply { mkdirs() }.resolve(name)
         file.writeText(text)
         FileProvider.getUriForFile(context, context.packageName + ".files", file)
+    }
+
+    /** The last crash that the board reported, and what was found out about it. */
+    val crash = c.monitor.crash
+    private val _decoding = MutableStateFlow(false)
+    val decoding: StateFlow<Boolean> = _decoding.asStateFlow()
+    private val _crashReport = MutableStateFlow<CrashReport?>(null)
+    val crashReport: StateFlow<CrashReport?> = _crashReport.asStateFlow()
+
+    fun dismissCrash() = c.monitor.dismissCrash()
+
+    fun closeCrashReport() {
+        _crashReport.value = null
+    }
+
+    fun copyCrash(context: Context, report: CrashReport) {
+        context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Crash", report.text()))
+        _messages.tryEmit("Copied")
+    }
+
+    /** Looks up the lines of the last crash in the open sketch's last build. */
+    fun explainCrash() {
+        val crash = crash.value ?: return
+        val fqbn = prefs.fqbn.value
+        val dir = prefs.lastSketch.value?.let(::File)
+        if (fqbn == null || dir == null) {
+            _messages.tryEmit("Open the sketch and select its board first")
+            return
+        }
+        _decoding.value = true
+        val started = c.jobs.launch("Finding the crash") {
+            try {
+                _crashReport.value = c.crashDecoder.decode(crash, dir, fqbn)
+            } catch (e: IOException) {
+                _messages.tryEmit(e.message ?: "The crash could not be looked up")
+            } finally {
+                _decoding.value = false
+            }
+        }
+        if (!started) {
+            _decoding.value = false
+            _messages.tryEmit("Another task is still running")
+        }
     }
 
     fun setLineEnding(e: LineEnding) = prefs.lineEnding.set(e)

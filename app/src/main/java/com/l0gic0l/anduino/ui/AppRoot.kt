@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -47,6 +48,7 @@ import com.l0gic0l.anduino.ui.manager.ManagerScreen
 import com.l0gic0l.anduino.ui.manager.ManagerViewModel
 import com.l0gic0l.anduino.ui.motion.NavigationIcon
 import com.l0gic0l.anduino.ui.motion.ScreenChange
+import com.l0gic0l.anduino.ui.serial.CrashSheet
 import com.l0gic0l.anduino.ui.serial.SerialScreen
 import com.l0gic0l.anduino.ui.serial.SerialViewModel
 import com.l0gic0l.anduino.ui.settings.AnduinoSettings
@@ -87,6 +89,7 @@ private fun MainScaffold(c: AppContainer) {
     val serial: SerialViewModel = viewModel { SerialViewModel(c) }
     val manager: ManagerViewModel = viewModel { ManagerViewModel(c) }
     val snackbar = remember { SnackbarHostState() }
+    val context = LocalContext.current
     LaunchedEffect(Unit) {
         merge(ide.messages, serial.messages, manager.messages).collect { snackbar.showSnackbar(it) }
     }
@@ -134,6 +137,18 @@ private fun MainScaffold(c: AppContainer) {
                     Destination.MANAGER -> ManagerScreen(manager, managerTab, librarySearch, onSearched = { librarySearch = "" })
                     Destination.SETTINGS -> AnduinoSettings(c, settingsPage, onOpen = { settingsPage = it })
                 }
+            }
+            val crash by serial.crashReport.collectAsStateWithLifecycle()
+            crash?.let { report ->
+                CrashSheet(
+                    report,
+                    onOpen = {
+                        serial.closeCrashReport()
+                        if (ide.goTo(report.problem(it))) dest = Destination.CODE
+                    },
+                    onCopy = { serial.copyCrash(context, report) },
+                    onDismiss = serial::closeCrashReport,
+                )
             }
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter))
         }

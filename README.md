@@ -94,6 +94,7 @@ What comes next is in [ROADMAP.md](ROADMAP.md).
 | Library Manager (search the full Arduino index, install versions with dependencies, remove, add .ZIP) | Done |
 | Examples from every installed library and the selected board's core | Done |
 | Serial Monitor (baud, line ending, timestamps, autoscroll, DTR/RTS, filter, messages sent before, log to a file) | Done |
+| Crash decoder: when an ESP32 or ESP8266 crashes, its backtrace as functions and lines, with a tap to the line in the sketch | Done |
 | Serial Plotter (IDE 2 format: `1 2 3`, `a:1,b:2`, up to 16 series, pause, window size, legend toggles, data as CSV) | Done |
 | Upload: ESP32, S2, S3, C2, C3, C5, C6, C61, H2, P4 over USB-UART bridges and native USB-Serial/JTAG; 1200 bps touch for TinyUSB boards | Done (ROM loader) |
 | Upload: AVR via STK500v1 (Uno, Nano, Pro Mini, Duemilanove), STK500v2 (Mega 2560, Mega ADK) and AVR109 (Leonardo, Micro, Pro Micro) | Done |

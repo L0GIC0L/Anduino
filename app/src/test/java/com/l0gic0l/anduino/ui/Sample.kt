@@ -26,7 +26,7 @@ fun writeSample(c: AppContainer) {
 /** As if a board had sent these readings. */
 fun receiveReadings(monitor: SerialMonitor) {
     val text = (0 until 120).joinToString("") { "temp:%.2f,hum:%.2f\n".format(Locale.US, 22 + 3 * sin(it / 9.0), 45 + 8 * sin(it / 14.0 + 1)) }
-    SerialMonitor::class.java.getDeclaredMethod("onData", ByteArray::class.java).apply { isAccessible = true }.invoke(monitor, text.toByteArray())
+    receive(monitor, text)
 }
 
 /** Stands in for proot, with an arduino-cli that has a few packages and libraries. */
@@ -61,3 +61,8 @@ exit 1 ;;
 *) echo '{}' ;;
 esac
 """.trimStart()
+
+/** As if a board had sent [text]. */
+fun receive(monitor: SerialMonitor, text: String) {
+    SerialMonitor::class.java.getDeclaredMethod("onData", ByteArray::class.java).apply { isAccessible = true }.invoke(monitor, text.toByteArray())
+}

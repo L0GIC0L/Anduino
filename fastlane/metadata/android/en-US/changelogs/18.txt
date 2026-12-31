@@ -1,0 +1,1 @@
+When an ESP32 or ESP8266 crashes, the serial monitor says so. Tap "Find the line" to see which functions it was in, what usually causes such a crash, and go to the line in your sketch.

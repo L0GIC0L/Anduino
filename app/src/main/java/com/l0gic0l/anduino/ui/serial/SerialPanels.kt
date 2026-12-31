@@ -279,6 +279,7 @@ fun MonitorPanel(vm: SerialViewModel, modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
             )
         }
+        CrashBar(vm)
         SelectionContainer(Modifier.weight(1f)) {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
                 items(lines, key = { it.id }) { line ->

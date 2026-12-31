@@ -5,14 +5,13 @@ something turns out to be slow, ugly or wrong on a real phone.
 
 ## Done
 
+- **0.7.0** Crash decoder: when an ESP32 or ESP8266 crashes, see which line did it, and go there.
 - **0.6.0** Save or share the serial log and the plotter's data, filter the monitor, send earlier messages again.
 - **0.5.0** Upload to the Mega 2560, Leonardo, Micro and ESP8266. Errors of a failed build lead to their lines.
 
 ## Next
 
-- **Crash decoder:** when an ESP32 or ESP8266 crashes, turn the addresses of its backtrace into functions and lines,
-  with the `addr2line` of the installed toolchain and the last build.
-- **Raspberry Pi Pico:** copy the UF2 file to the board's drive.
+- **Raspberry Pi Pico:** upload straight to the board's boot loader over USB, without a drive to copy a file to.
 
 ## Later
 
