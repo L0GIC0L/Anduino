@@ -162,8 +162,9 @@ class SerialMonitor(private val usbPorts: UsbPorts, private val scope: Coroutine
         val complete = synchronized(assembler) { assembler.feed(data) }
         if (complete.isNotEmpty()) {
             append(complete, outgoing = false)
+            val now = System.currentTimeMillis()
             synchronized(plotter) {
-                for (line in complete) plotter.add(PlotterParser.parse(line))
+                for (line in complete) plotter.add(PlotterParser.parse(line), now)
             }
             _plotVersion.value++
         }
