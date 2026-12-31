@@ -88,16 +88,7 @@ class Stk500v1(
         return image.copyOfRange(from, minOf(from + pageSize, image.size))
     }
 
-    /** Toggling DTR/RTS pulses the reset line through the board's 100 nF capacitor. */
-    fun resetIntoBootloader() {
-        port.setDtr(false)
-        port.setRts(false)
-        sleep(250)
-        port.setDtr(true)
-        port.setRts(true)
-        sleep(50)
-        port.purgeInput()
-    }
+    fun resetIntoBootloader() = resetByDtr(port, sleep)
 
     fun sync() {
         var last: Exception? = null

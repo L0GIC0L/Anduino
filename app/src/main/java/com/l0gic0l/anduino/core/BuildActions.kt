@@ -3,20 +3,27 @@ package com.l0gic0l.anduino.core
 import com.l0gic0l.anduino.cli.ArduinoCli
 import com.l0gic0l.anduino.cli.CliException
 import com.l0gic0l.anduino.env.LinuxEnv
+import com.l0gic0l.anduino.flash.Avr109
 import com.l0gic0l.anduino.flash.BuildProperties
 import com.l0gic0l.anduino.flash.EspChip
 import com.l0gic0l.anduino.flash.EspFlashPlan
 import com.l0gic0l.anduino.flash.EspLoader
 import com.l0gic0l.anduino.flash.FlashPlanParser
 import com.l0gic0l.anduino.flash.IntelHex
+import com.l0gic0l.anduino.flash.SerialTransport
 import com.l0gic0l.anduino.flash.Stk500v1
+import com.l0gic0l.anduino.flash.Stk500v2
 import com.l0gic0l.anduino.flash.UploadCancelledException
 import com.l0gic0l.anduino.flash.UploadException
+import com.l0gic0l.anduino.flash.avrPageSize
 import com.l0gic0l.anduino.serial.SerialMonitor
 import com.l0gic0l.anduino.usb.UsbPorts
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.coroutines.coroutineContext
@@ -31,6 +38,14 @@ class BuildActions(
     private val prefs: Prefs,
     private val fastBuild: FastBuild,
 ) {
+    private val _problems = MutableStateFlow<List<Problem>>(emptyList())
+    /** What the last build found wrong in the files of the sketch, errors first. */
+    val problems: StateFlow<List<Problem>> = _problems.asStateFlow()
+
+    fun clearProblems() {
+        _problems.value = emptyList()
+    }
+
     /** Compiles [sketchDir]; returns the guest build path on success, null on failure. */
     suspend fun compile(job: JobScope, sketchDir: File, fqbn: String): String? {
         val guestSketch = env.guestPath(sketchDir)?.let(env::sharedPath) ?: throw CliException("Sketch is outside the sketchbook")
@@ -44,6 +59,7 @@ class BuildActions(
                     "this can take a long time with big libraries. Later builds reuse the results.",
             )
         }
+        clearProblems()
         val started = System.currentTimeMillis()
         var toolMissing = false
         val progress = CompileProgress(showCommands = prefs.verboseCompile.value)
@@ -62,6 +78,8 @@ class BuildActions(
             console.info("A compiler file is unreachable. Use Settings → Linux environment → Repair installed cores, then verify again.")
         }
         progress.finish()
+        val sketchFiles = env.hostPath(guestSketch).path + "/"
+        _problems.value = progress.problems.filter { it.path.startsWith(sketchFiles) }.sortedBy { !it.isError }
         val seconds = (System.currentTimeMillis() - started) / 1000
         // Everything needed to understand the build sits in its last lines.
         console.info(fastBuild.summary())
@@ -102,9 +120,10 @@ class BuildActions(
         val protocol = props["upload.protocol"] ?: ""
         monitor.withPortReleased {
             when {
+                tool.startsWith("esptool") && props["build.mcu"] == EspChip.ESP8266.mcu -> uploadEsp8266(job, props, buildPath, port)
                 tool.startsWith("esptool") -> uploadEsp(job, props, buildPath, port)
-                tool == "avrdude" && protocol in setOf("arduino", "stk500", "stk500v1") ->
-                    uploadAvr(job, props, buildPath, port)
+                tool == "avrdude" && AvrProtocol.of(protocol) != null ->
+                    uploadAvr(job, props, buildPath, port, AvrProtocol.of(protocol)!!)
                 else -> throw UploadException(
                     "This board uploads with \"$tool\" ($protocol), which has no Android implementation yet. " +
                         "The compiled files are in ${env.hostPath(buildPath)}; use Export binary to share them.",
@@ -144,9 +163,7 @@ class BuildActions(
     private suspend fun uploadEsp(job: JobScope, props: Map<String, String>, buildPath: String, port: String) {
         val plan = espPlan(props, buildPath)
         val expected = EspChip.fromMcu(plan.mcu)
-        if (expected == null || expected == EspChip.ESP8266) {
-            throw UploadException("Native upload for ${plan.mcu} is not supported yet; ESP32-family chips are.")
-        }
+            ?: throw UploadException("Native upload for ${plan.mcu} is not supported yet.")
         val images = plan.segments.map { seg ->
             val f = env.hostPath(seg.path)
             if (!f.isFile) throw UploadException("Missing build output ${seg.path}")
@@ -156,16 +173,7 @@ class BuildActions(
         var device = port
         var resetMode = EspLoader.ResetMode.DEFAULT
         if (props["upload.use_1200bps_touch"] == "true") {
-            // TinyUSB CDC boards re-enumerate in ROM download mode after a 1200 bps touch.
-            job.step("Resetting board into bootloader (1200 bps touch)")
-            val before = usbPorts.ports.value.map { it.deviceName }.toSet() - port
-            runCatching { usbPorts.open(port, 1200).apply { setDtr(false) }.close() }
-            delay(500)
-            if (props["upload.wait_for_upload_port"] == "true") {
-                val newPort = usbPorts.awaitNewPort(before)
-                    ?: throw UploadException("Board did not reappear in bootloader mode. Hold BOOT and tap RESET, then retry.")
-                device = newPort.deviceName
-            }
+            device = touch(job, props, port, "Hold BOOT and tap RESET, then retry.")
             resetMode = EspLoader.ResetMode.NO_RESET
         }
 
@@ -208,27 +216,82 @@ class BuildActions(
 
     // ------------------------------------------------------------------ AVR
 
-    private suspend fun uploadAvr(job: JobScope, props: Map<String, String>, buildPath: String, port: String) {
-        val project = props["build.project_name"] ?: throw UploadException("Missing build.project_name")
-        val hex = env.hostPath("$buildPath/$project.hex")
-        if (!hex.isFile) throw UploadException("Missing $project.hex")
+    private suspend fun uploadAvr(job: JobScope, props: Map<String, String>, buildPath: String, port: String, protocol: AvrProtocol) {
+        val hex = output(props, buildPath, "hex")
         val image = IntelHex.parse(hex.readText())
-        val baud = props["upload.speed"]?.toIntOrNull() ?: 115200
-        val pageSize = if (props["build.mcu"] == "atmega8") 64 else 128
+        val pageSize = avrPageSize(props["build.mcu"])
+        var device = port
+        if (props["upload.use_1200bps_touch"] == "true") {
+            console.info("The board comes back as another USB device now. If Android asks, allow it within 8 seconds.")
+            device = touch(job, props, port, "Double-tap RESET, then retry.")
+        }
         job.step("Uploading ${image.size} bytes")
+        val baud = props["upload.speed"]?.toIntOrNull() ?: 115200
+        withUploader(device, baud) { transport, checkCancelled ->
+            val log: (String) -> Unit = { console.info(it) }
+            val progress: (Float) -> Unit = { job.step("Writing flash", it) }
+            when (protocol) {
+                AvrProtocol.STK500V1 -> Stk500v1(transport, log, checkCancelled = checkCancelled).upload(image, pageSize, progress)
+                AvrProtocol.STK500V2 -> Stk500v2(transport, log, checkCancelled = checkCancelled).upload(image, pageSize, progress)
+                AvrProtocol.AVR109 -> Avr109(transport, log, checkCancelled).upload(image, progress)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ ESP8266
+
+    private suspend fun uploadEsp8266(job: JobScope, props: Map<String, String>, buildPath: String, port: String) {
+        val file = output(props, buildPath, "bin")
+        job.step("Connecting to ESP8266", null)
+        withUploader(port, EspLoader.ROM_BAUD) { transport, checkCancelled ->
+            val loader = EspLoader(transport, log = { console.info(it) }, checkCancelled = checkCancelled)
+            loader.connect()
+            val chip = loader.detectChip()
+            if (chip != EspChip.ESP8266) {
+                throw UploadException("The connected chip is ${chip.displayName} but the sketch was compiled for ESP8266. Select the matching board.")
+            }
+            loader.writeFlashPlain(EspLoader.Image(0, file.readBytes(), file.name)) { p -> job.step("Writing flash", p) }
+            loader.hardReset(usesUsb = false)
+        }
+    }
+
+    // ------------------------------------------------------------------ shared
+
+    private fun output(props: Map<String, String>, buildPath: String, extension: String): File {
+        val project = props["build.project_name"] ?: throw UploadException("Missing build.project_name")
+        return env.hostPath("$buildPath/$project.$extension").also { if (!it.isFile) throw UploadException("Missing ${it.name}") }
+    }
+
+    /**
+     * Opens and closes [port] at 1200 bps, which tells boards with native USB to restart in their bootloader. Returns
+     * the port of the bootloader, which most of them show as a new device.
+     */
+    private suspend fun touch(job: JobScope, props: Map<String, String>, port: String, hint: String): String {
+        job.step("Resetting board into bootloader (1200 bps touch)")
+        val before = usbPorts.ports.value.map { it.deviceName }.toSet() - port
+        runCatching { usbPorts.open(port, 1200).apply { setDtr(false) }.close() }
+        delay(500)
+        if (props["upload.wait_for_upload_port"] != "true") return port
+        return usbPorts.awaitNewPort(before)?.deviceName ?: throw UploadException("Board did not reappear in bootloader mode. $hint")
+    }
+
+    private suspend fun withUploader(port: String, baud: Int, block: (SerialTransport, checkCancelled: () -> Unit) -> Unit) {
         val transport = usbPorts.open(port, baud)
         val coroutineJob = coroutineContext[Job]
         try {
-            withContext(Dispatchers.IO) {
-                Stk500v1(
-                    transport,
-                    log = { console.info(it) },
-                    checkCancelled = { if (coroutineJob?.isActive == false) throw UploadCancelledException() },
-                ).upload(image, pageSize) { p -> job.step("Writing flash", p) }
-            }
+            withContext(Dispatchers.IO) { block(transport) { if (coroutineJob?.isActive == false) throw UploadCancelledException() } }
             console.success("Upload complete.")
         } finally {
             transport.close()
+        }
+    }
+
+    /** The bootloader protocols of AVR boards, by avrdude's name for the programmer. */
+    private enum class AvrProtocol(vararg val names: String) {
+        STK500V1("arduino", "stk500", "stk500v1"), STK500V2("wiring", "stk500v2"), AVR109("avr109");
+
+        companion object {
+            fun of(name: String) = entries.firstOrNull { name in it.names }
         }
     }
 

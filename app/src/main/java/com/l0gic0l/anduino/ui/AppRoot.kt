@@ -82,6 +82,7 @@ private fun MainScaffold(c: AppContainer) {
     /** The page of Settings that is open, if any. */
     var settingsPage by rememberSaveable { mutableStateOf<String?>(null) }
     var managerTab by rememberSaveable { mutableIntStateOf(0) }
+    var librarySearch by rememberSaveable { mutableStateOf("") }
     val ide: IdeViewModel = viewModel { IdeViewModel(c) }
     val serial: SerialViewModel = viewModel { SerialViewModel(c) }
     val manager: ManagerViewModel = viewModel { ManagerViewModel(c) }
@@ -126,10 +127,11 @@ private fun MainScaffold(c: AppContainer) {
                         prefs = c.prefs,
                         onOpenSketchbook = { dest = Destination.SKETCHBOOK },
                         onOpenBoardsManager = { managerTab = 0; dest = Destination.MANAGER },
+                        onFindLibrary = { librarySearch = it; managerTab = 1; dest = Destination.MANAGER },
                     )
                     Destination.SKETCHBOOK -> SketchbookScreen(ide, onOpened = { dest = Destination.CODE })
                     Destination.SERIAL -> SerialScreen(serial)
-                    Destination.MANAGER -> ManagerScreen(manager, managerTab)
+                    Destination.MANAGER -> ManagerScreen(manager, managerTab, librarySearch, onSearched = { librarySearch = "" })
                     Destination.SETTINGS -> AnduinoSettings(c, settingsPage, onOpen = { settingsPage = it })
                 }
             }

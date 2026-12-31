@@ -87,6 +87,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -108,6 +109,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.l0gic0l.anduino.core.BuildActions
 import com.l0gic0l.anduino.core.Prefs
+import com.l0gic0l.anduino.core.Problem
 import com.l0gic0l.anduino.ui.common.JobBar
 import com.l0gic0l.anduino.ui.common.SplitHandle
 import com.l0gic0l.anduino.ui.expressive.Fitting
@@ -129,6 +131,7 @@ fun CodeScreen(
     prefs: Prefs,
     onOpenSketchbook: () -> Unit,
     onOpenBoardsManager: () -> Unit,
+    onFindLibrary: (String) -> Unit,
 ) {
     val sketchDir by vm.sketchDir.collectAsStateWithLifecycle()
     val files by vm.files.collectAsStateWithLifecycle()
@@ -140,6 +143,8 @@ fun CodeScreen(
     val ports by vm.ports.collectAsStateWithLifecycle()
     val job by vm.job.collectAsStateWithLifecycle()
     val boardDetails by vm.boardDetails.collectAsStateWithLifecycle()
+    val problems by vm.problems.collectAsStateWithLifecycle()
+    val jump by vm.jump.collectAsStateWithLifecycle()
     val repairNeeded by vm.repairNeeded.collectAsStateWithLifecycle()
     val fontSize by prefs.editorFontSize.flow.collectAsStateWithLifecycle()
     val tabSize by prefs.tabSize.flow.collectAsStateWithLifecycle()
@@ -174,6 +179,23 @@ fun CodeScreen(
     }
 
     val currentFile = files.getOrNull(currentIndex)
+    // Once the editor shows the file in question, not before.
+    LaunchedEffect(editor, currentFile, problems) {
+        val e = editor ?: return@LaunchedEffect
+        val file = currentFile ?: return@LaunchedEffect
+        while (e.text !== vm.contentFor(file)) withFrameNanos {}
+        showProblems(e, problems.filter { it.fileName == file.name })
+    }
+    LaunchedEffect(editor, currentFile, jump) {
+        val e = editor ?: return@LaunchedEffect
+        val target = jump ?: return@LaunchedEffect
+        val file = currentFile?.takeIf { it.name == target.fileName } ?: return@LaunchedEffect
+        while (e.text !== vm.contentFor(file)) withFrameNanos {}
+        moveTo(e, target)
+        vm.jumped()
+    }
+    val openProblem: (Problem) -> Unit = { if (!vm.goTo(it)) vm.message("${it.fileName} is not part of this sketch") }
+
     val title = (sketchDir?.name ?: "") + if (dirty.isNotEmpty()) " •" else ""
 
     Column(Modifier.fillMaxSize()) {
@@ -279,6 +301,7 @@ fun CodeScreen(
                 trailingIcon = { Icon(Icons.Default.ArrowDropDown, null) },
             )
         }
+        ProblemBar(problems, openProblem, onFindLibrary, vm::clearProblems)
         // File tabs
         if (files.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -325,7 +348,7 @@ fun CodeScreen(
             panelContent = { tab, modifier ->
                 TabPages(tab, modifier.clipToBounds()) { page ->
                     when (page) {
-                        0 -> ConsolePane(vm.console.collectAsStateWithLifecycle().value, Modifier.fillMaxSize())
+                        0 -> ConsolePane(vm.console.collectAsStateWithLifecycle().value, Modifier.fillMaxSize(), openProblem)
                         1 -> Column(Modifier.fillMaxSize()) { SerialToolbar(serialVm); MonitorPanel(serialVm, Modifier.weight(1f)) }
                         else -> Column(Modifier.fillMaxSize()) { SerialToolbar(serialVm); PlotterPanel(serialVm, Modifier.weight(1f)) }
                     }

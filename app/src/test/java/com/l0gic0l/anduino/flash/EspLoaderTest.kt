@@ -67,6 +67,30 @@ class EspLoaderTest {
     }
 
     @Test
+    fun flashesEsp8266WithoutCompression() {
+        val rom = FakeEspRom(EspChip.ESP8266)
+        val loader = EspLoader(rom, sleep = {})
+        loader.connect()
+        assertEquals(EspChip.ESP8266, loader.detectChip())
+        val image = EspLoader.Image(0, ByteArray(300_001) { (it * 31).toByte() }, "sketch")
+        var progress = 0f
+        loader.writeFlashPlain(image) { progress = it }
+        assertFlashContains(rom, listOf(image))
+        assertEquals(1f, progress)
+        assertEquals(listOf(16), rom.beginParamSizes)
+        // 74 sectors, less the 16 of the first block, which the ROM erases on top.
+        assertEquals(58L * 4096, rom.eraseSize)
+        assertTrue(EspLoader.OP_SPI_ATTACH !in rom.commandLog)
+    }
+
+    @Test
+    fun eraseSizeFollowsEsptool() {
+        assertEquals(4096L, EspLoader.esp8266EraseSize(0, 4096))
+        assertEquals(5L * 4096, EspLoader.esp8266EraseSize(0, 10 * 4096))
+        assertEquals(90L * 4096, EspLoader.esp8266EraseSize(0xF000, 91 * 4096))
+    }
+
+    @Test
     fun checksumMatchesEsptool() {
         // esptool: state = 0xEF; for b in data: state ^= b
         assertEquals(0xEFL xor 0x01 xor 0x02 xor 0xFF, EspLoader.checksum(byteArrayOf(1, 2, 0xFF.toByte())))

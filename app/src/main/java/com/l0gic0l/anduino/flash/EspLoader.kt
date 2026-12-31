@@ -325,14 +325,17 @@ class EspLoader(
         return numBlocks
     }
 
-    fun flashDeflBlock(block: ByteArray, seq: Int, timeoutMs: Int) {
+    fun flashDeflBlock(block: ByteArray, seq: Int, timeoutMs: Int) =
+        writeBlock("write compressed data to flash after seq $seq", OP_FLASH_DEFL_DATA, block, seq, timeoutMs)
+
+    private fun writeBlock(description: String, op: Int, block: ByteArray, seq: Int, timeoutMs: Int) {
         val data = le32(block.size.toLong()) + le32(seq.toLong()) + le32(0) + le32(0) + block
         var attemptsLeft = WRITE_BLOCK_ATTEMPTS
         while (true) {
             try {
                 checkCommand(
-                    "write compressed data to flash after seq $seq",
-                    OP_FLASH_DEFL_DATA,
+                    description,
+                    op,
                     data,
                     checksum(block),
                     timeoutMs = timeoutMs,
@@ -345,6 +348,29 @@ class EspLoader(
                 log("Block $seq failed (${e.message}), retrying...")
             }
         }
+    }
+
+    /**
+     * Writes one image as it is, for the ESP8266, whose ROM knows neither compressed writes nor MD5. Every block
+     * carries a checksum. The ROM attaches the flash by itself.
+     */
+    fun writeFlashPlain(image: Image, onProgress: (Float) -> Unit) {
+        val blocks = (image.data.size + FLASH_WRITE_SIZE - 1) / FLASH_WRITE_SIZE
+        log("Erasing and writing ${image.name} at 0x%08x (%d bytes)...".format(image.address, image.data.size))
+        checkCommand(
+            "enter flash download mode",
+            OP_FLASH_BEGIN,
+            le32(esp8266EraseSize(image.address, image.data.size)) + le32(blocks.toLong()) + le32(FLASH_WRITE_SIZE.toLong()) + le32(image.address),
+            timeoutMs = timeoutPerMb(ERASE_REGION_TIMEOUT_PER_MB_MS, image.data.size.toLong()),
+        )
+        for (seq in 0 until blocks) {
+            checkCancelled()
+            val from = seq * FLASH_WRITE_SIZE
+            val block = padTo(image.data.copyOfRange(from, minOf(from + FLASH_WRITE_SIZE, image.data.size)), FLASH_WRITE_SIZE)
+            writeBlock("write to flash after seq $seq", OP_FLASH_DATA, block, seq, BLOCK_TIMEOUT_MS)
+            onProgress((seq + 1f) / blocks)
+        }
+        log("${image.data.size} bytes written, each block with a checksum.")
     }
 
     /** ROM loaders return the MD5 as 32 ASCII hex characters. */
@@ -439,6 +465,17 @@ class EspLoader(
 
         fun timeoutPerMb(msPerMb: Long, sizeBytes: Long): Int =
             maxOf(DEFAULT_TIMEOUT_MS.toLong(), msPerMb * sizeBytes / 1_000_000).toInt()
+
+        /**
+         * The ESP8266 ROM erases more than it is asked to: it counts the sectors up to the next 64 KB block twice.
+         * This is esptool's correction for it.
+         */
+        fun esp8266EraseSize(offset: Long, size: Int): Long {
+            val sector = 4096
+            val sectors = (size + sector - 1) / sector
+            val head = minOf(16 - (offset / sector % 16).toInt(), sectors)
+            return (if (sectors < 2 * head) (sectors + 1) / 2 else sectors - head).toLong() * sector
+        }
 
         fun padTo(data: ByteArray, alignment: Int): ByteArray {
             val rem = data.size % alignment

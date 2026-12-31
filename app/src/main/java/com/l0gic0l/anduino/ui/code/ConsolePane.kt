@@ -1,5 +1,6 @@
 package com.l0gic0l.anduino.ui.code
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,15 +17,17 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.l0gic0l.anduino.core.ConsoleEntry
 import com.l0gic0l.anduino.core.ConsoleKind
+import com.l0gic0l.anduino.core.Problem
 import com.l0gic0l.anduino.ui.theme.MonoFamily
 
 /** Compile / upload output, auto-scrolling while the user is at the bottom. */
 @Composable
-fun ConsolePane(entries: List<ConsoleEntry>, modifier: Modifier = Modifier) {
+fun ConsolePane(entries: List<ConsoleEntry>, modifier: Modifier = Modifier, onOpen: ((Problem) -> Unit)? = null) {
     val listState = rememberLazyListState()
     val atBottom by remember {
         derivedStateOf {
@@ -51,6 +54,7 @@ fun ConsolePane(entries: List<ConsoleEntry>, modifier: Modifier = Modifier) {
         SelectionContainer {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
                 items(entries, key = { it.id }) { e ->
+                    val problem = remember(e.text, onOpen != null) { if (onOpen != null) Problem.parse(e.text) else null }
                     Text(
                         e.text,
                         fontFamily = MonoFamily,
@@ -63,7 +67,9 @@ fun ConsolePane(entries: List<ConsoleEntry>, modifier: Modifier = Modifier) {
                             ConsoleKind.SUCCESS -> colors.primary
                             ConsoleKind.OUTPUT -> colors.onSurface
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        textDecoration = if (problem != null) TextDecoration.Underline else null,
+                        modifier = Modifier.fillMaxWidth()
+                            .then(if (problem != null) Modifier.clickable(onClickLabel = "Go to the line") { onOpen?.invoke(problem) } else Modifier),
                     )
                 }
             }

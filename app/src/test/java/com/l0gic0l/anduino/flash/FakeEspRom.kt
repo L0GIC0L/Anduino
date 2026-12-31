@@ -21,6 +21,7 @@ class FakeEspRom(private val chip: EspChip) : SerialTransport {
     var spiAttached = false
     var flashSizeSet: Long? = null
     var resetPulses = 0
+    var eraseSize = 0L
 
     private val decoder = SlipDecoder()
     private val outgoing = ArrayDeque<Byte>()
@@ -83,6 +84,24 @@ class FakeEspRom(private val chip: EspChip) : SerialTransport {
             EspLoader.OP_SPI_ATTACH -> { spiAttached = true; reply(op, 0, ok()) }
             EspLoader.OP_SPI_SET_PARAMS -> { flashSizeSet = u32(data, 4); reply(op, 0, ok()) }
             EspLoader.OP_CHANGE_BAUDRATE -> reply(op, 0, ok())
+            EspLoader.OP_FLASH_BEGIN -> {
+                check(chip == EspChip.ESP8266)
+                beginParamSizes += data.size
+                eraseSize = u32(data, 0)
+                deflOffset = u32(data, 12)
+                deflExpectedSeq = 0
+                reply(op, 0, ok())
+            }
+            EspLoader.OP_FLASH_DATA -> {
+                val block = data.copyOfRange(16, 16 + u32(data, 0).toInt())
+                if (u32(data, 4).toInt() != deflExpectedSeq || EspLoader.checksum(block).toInt() != chk) {
+                    reply(op, 0, byteArrayOf(1, 7))
+                } else {
+                    block.forEachIndexed { i, b -> flash[deflOffset + deflExpectedSeq * EspLoader.FLASH_WRITE_SIZE + i] = b }
+                    deflExpectedSeq++
+                    reply(op, 0, ok())
+                }
+            }
             EspLoader.OP_FLASH_DEFL_BEGIN -> {
                 check(spiAttached) { "flash not attached" }
                 beginParamSizes += data.size
@@ -117,8 +136,8 @@ class FakeEspRom(private val chip: EspChip) : SerialTransport {
         }
     }
 
-    /** ESP32-family ROMs send 4 status bytes. */
-    private fun ok() = byteArrayOf(0, 0, 0, 0)
+    /** ESP32-family ROMs send 4 status bytes, the ESP8266 two. */
+    private fun ok() = ByteArray(if (chip == EspChip.ESP8266) 2 else 4)
 
     private fun reply(op: Int, value: Long, body: ByteArray) {
         val header = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)

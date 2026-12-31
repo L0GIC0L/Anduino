@@ -22,6 +22,8 @@ class CompileProgress(
 
     /** The first few compiler/tool error lines, for the summary at the end of a failed build. */
     val errors = mutableListOf<String>()
+    /** What the compiler said about places in the code, each once. */
+    val problems = LinkedHashSet<Problem>()
     private var buildError: String? = null
     var compiled = 0
         private set
@@ -36,6 +38,7 @@ class CompileProgress(
     fun accept(line: OutputLine): Decision {
         val text = line.text.trim()
         noteError(text)
+        Problem.parse(text)?.let(problems::add)
         if (line.isError) return Decision(true, null) // compiler warnings and errors
         PHASES.firstOrNull { text.startsWith(it) }?.let {
             enterPhase(it)
@@ -73,6 +76,8 @@ class CompileProgress(
     }
 
     private fun enterPhase(name: String) {
+        // While it looks for libraries, the compiler complains about headers that are found a moment later.
+        if (name == "Compiling sketch") problems.clear()
         val now = clock()
         phaseMillis[phase] = (phaseMillis[phase] ?: 0) + (now - phaseStarted)
         phase = name
