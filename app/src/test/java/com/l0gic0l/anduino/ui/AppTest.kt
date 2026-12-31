@@ -1,6 +1,7 @@
 package com.l0gic0l.anduino.ui
 
 import android.app.Application
+import android.content.Intent
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.core.content.FileProvider
 import androidx.core.view.children
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.l0gic0l.anduino.AppContainer
@@ -43,6 +45,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
 
 /** The app on made-up sketches. With -Proborazzi.test.record=true it leaves pictures in src/test/screenshots. */
 @RunWith(RobolectricTestRunner::class)
@@ -62,7 +65,13 @@ class AppTest {
         app.applicationInfo.nativeLibraryDir = app.filesDir.path
         // Without it an error message comes up at any time and covers what a test taps.
         app.filesDir.resolve("linux").mkdirs()
-        app.filesDir.resolve("libproot.so").apply { writeText(cli); setExecutable(true) }
+        // Written by a process of its own: a file this one has open to write goes along to whatever another
+        // thread starts at that moment, and until that ends Linux won't run it ("Text file busy").
+        val proot = app.filesDir.resolve("libproot.so")
+        ProcessBuilder("sh", "-c", "cat > \"$0\" && chmod 755 \"$0\"", proot.path).start().run {
+            outputStream.use { it.write(cli.toByteArray()) }
+            assertEquals(0, waitFor())
+        }
         return AppContainer(app)
     }
 
@@ -178,6 +187,31 @@ class AppTest {
         picture("light-problems")
         compose.onNodeWithContentDescription("Dismiss errors").performClick()
         until { editor.diagnostics == null }
+    }
+
+    @Test
+    fun aSketchIsSharedWithoutItsSecrets() {
+        open()
+        File(c.sketches.sketchbook, "Blink/arduino_secrets.h").writeText("#define PASS \"x\"")
+        tap("Sketches")
+        until { compose.onAllNodesWithText("Blink").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("Share Blink").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Leave out arduino_secrets.h?").assertIsDisplayed()
+        picture("light-secrets")
+        // FileProvider keeps its folders for as long as a process lives, and each test has folders of its own.
+        FileProvider::class.java.getDeclaredField("sCache").apply { isAccessible = true }.let { (it.get(null) as MutableMap<*, *>).clear() }
+        tap("Leave out")
+        val activity = shadowOf(compose.activity)
+        var chooser: Intent? = null
+        until { chooser = chooser ?: activity.nextStartedActivity; chooser != null }
+        val zip = File(compose.activity.cacheDir, "export/Blink.zip")
+        val names = java.util.zip.ZipFile(zip).use { it.entries().toList().map { e -> e.name } }
+        assertEquals(listOf("Blink/Blink.ino", "Blink/config.h"), names)
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Back up all sketches").assertIsDisplayed()
+        picture("light-sketch-menu")
     }
 
     private fun editor(): CodeEditor {

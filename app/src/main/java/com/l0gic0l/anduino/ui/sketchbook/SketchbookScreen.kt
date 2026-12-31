@@ -1,11 +1,14 @@
 package com.l0gic0l.anduino.ui.sketchbook
 
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -13,13 +16,19 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DriveFolderUpload
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -37,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -44,8 +54,9 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.l0gic0l.anduino.sketch.SafImport
+import com.l0gic0l.anduino.sketch.SketchArchive
 import com.l0gic0l.anduino.sketch.SketchInfo
 import com.l0gic0l.anduino.ui.code.IdeViewModel
 import com.l0gic0l.anduino.ui.code.TextInputDialog
@@ -57,7 +68,9 @@ import com.l0gic0l.anduino.ui.expressive.ShapeBadge
 import com.l0gic0l.anduino.ui.expressive.StackRow
 import com.l0gic0l.anduino.ui.expressive.TabPages
 import com.l0gic0l.anduino.ui.expressive.arriving
+import kotlinx.coroutines.launch
 import java.text.DateFormat
+import java.time.LocalDate
 import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -67,15 +80,12 @@ fun SketchbookScreen(vm: IdeViewModel, onOpened: () -> Unit) {
     var newDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val openDocument = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            val name = SafImport.displayName(context, uri) ?: "imported.ino"
-            val text = context.contentResolver.openInputStream(uri)?.use { it.bufferedReader().readText() }
-            if (text != null) {
-                vm.importText(name, text)
-                onOpened()
-            }
-        }
+        if (uri != null) vm.openFile(context, uri, onOpened)
     }
+    val backUp = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) vm.backUp(context, uri)
+    }
+    var menu by remember { mutableStateOf(false) }
     val openFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             vm.importFolder(context, uri)
@@ -91,7 +101,22 @@ fun SketchbookScreen(vm: IdeViewModel, onOpened: () -> Unit) {
                 title = { Text("Sketchbook", fontWeight = FontWeight.Bold) },
                 actions = {
                     IconButton(onClick = { openFolder.launch(null) }) { Icon(Icons.Default.DriveFolderUpload, "Open sketch folder") }
-                    IconButton(onClick = { openDocument.launch(arrayOf("*/*")) }) { Icon(Icons.Default.FileOpen, "Open .ino file") }
+                    IconButton(onClick = { openDocument.launch(arrayOf("*/*")) }) { Icon(Icons.Default.FileOpen, "Open .ino or .zip file") }
+                    Box {
+                        IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "More options") }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Back up all sketches") },
+                                leadingIcon = { Icon(Icons.Default.Archive, null) },
+                                onClick = { menu = false; backUp.launch("anduino-sketchbook-${LocalDate.now()}.zip") },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Restore a backup") },
+                                leadingIcon = { Icon(Icons.Default.Unarchive, null) },
+                                onClick = { menu = false; openDocument.launch(arrayOf("application/zip", "application/octet-stream")) },
+                            )
+                        }
+                    }
                 },
             )
         },
@@ -129,6 +154,16 @@ private fun SketchList(vm: IdeViewModel, onOpened: () -> Unit) {
     val sketches by vm.sketches.collectAsStateWithLifecycle()
     val current by vm.sketchDir.collectAsStateWithLifecycle()
     var confirmDelete by remember { mutableStateOf<SketchInfo?>(null) }
+    var askSecrets by remember { mutableStateOf<Pair<SketchInfo, List<String>>?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    fun share(sketch: SketchInfo, withSecrets: Boolean) = scope.launch {
+        val file = vm.zipped(context, sketch, withSecrets) ?: return@launch
+        val send = Intent(Intent.ACTION_SEND).setType("application/zip")
+            .putExtra(Intent.EXTRA_STREAM, FileProvider.getUriForFile(context, context.packageName + ".files", file))
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        context.startActivity(Intent.createChooser(send, file.name))
+    }
     if (sketches.isEmpty()) {
         EmptyState(Icons.Default.Folder, "No sketches yet", "Create one, or open an example.")
         return
@@ -146,11 +181,26 @@ private fun SketchList(vm: IdeViewModel, onOpened: () -> Unit) {
                 title = { Text(s.name + if (open) "  (open)" else "") },
                 subtitle = { Text(DateFormat.getDateTimeInstance().format(Date(s.lastModified))) },
                 trailing = {
-                    IconButton(onClick = { confirmDelete = s }) { Icon(Icons.Default.Delete, "Delete ${s.name}") }
+                    Row {
+                        IconButton(onClick = {
+                            val secrets = SketchArchive.secrets(s.dir).map { it.name }
+                            if (secrets.isEmpty()) share(s, withSecrets = true) else askSecrets = s to secrets
+                        }) { Icon(Icons.Default.Share, "Share ${s.name}") }
+                        IconButton(onClick = { confirmDelete = s }) { Icon(Icons.Default.Delete, "Delete ${s.name}") }
+                    }
                 },
                 onClick = { vm.openSketch(s.dir); onOpened() },
             )
         }
+    }
+    askSecrets?.let { (s, names) ->
+        AlertDialog(
+            onDismissRequest = { askSecrets = null },
+            title = { Text("Leave out ${names.joinToString()}?") },
+            text = { Text("It may hold passwords, such as the one of your Wi-Fi. Whoever gets the sketch can read what is in it.") },
+            confirmButton = { TextButton(onClick = { askSecrets = null; share(s, withSecrets = false) }) { Text("Leave out") } },
+            dismissButton = { TextButton(onClick = { askSecrets = null; share(s, withSecrets = true) }) { Text("Share everything") } },
+        )
     }
     confirmDelete?.let { s ->
         AlertDialog(

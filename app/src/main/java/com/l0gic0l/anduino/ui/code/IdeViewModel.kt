@@ -13,6 +13,7 @@ import com.l0gic0l.anduino.core.BuildActions
 import com.l0gic0l.anduino.core.JobScope
 import com.l0gic0l.anduino.core.Problem
 import com.l0gic0l.anduino.sketch.SafImport
+import com.l0gic0l.anduino.sketch.SketchArchive
 import com.l0gic0l.anduino.sketch.SketchInfo
 import io.github.rosemoe.sora.text.Content
 import kotlinx.coroutines.Dispatchers
@@ -219,6 +220,57 @@ class IdeViewModel(private val c: AppContainer) : ViewModel() {
         openSketchNow(c.sketches.importText(fileName, text))
         refreshSketches()
         message("Imported $fileName")
+    }
+
+    /** Sketchbook → Open file: a single .ino, or a ZIP with a sketch or a whole sketchbook in it. */
+    fun openFile(context: Context, uri: Uri, onOpened: () -> Unit) = io {
+        val app = context.applicationContext
+        val name = SafImport.displayName(app, uri) ?: "imported.ino"
+        val start = app.contentResolver.openInputStream(uri)?.use { input -> ByteArray(4).also { input.read(it) } } ?: throw java.io.IOException("Can't read $name")
+        if (!SketchArchive.isZip(start)) {
+            val text = app.contentResolver.openInputStream(uri)?.use { it.bufferedReader().readText() } ?: throw java.io.IOException("Can't read $name")
+            importText(name, text)
+            withContext(Dispatchers.Main) { onOpened() }
+            return@io
+        }
+        saveAll()
+        val staging = File(app.cacheDir, "import").apply { deleteRecursively(); mkdirs() }
+        try {
+            val found = app.contentResolver.openInputStream(uri)?.use { SketchArchive.read(it, staging, name.substringBeforeLast('.')) }.orEmpty()
+            if (found.isEmpty()) throw java.io.IOException("There is no sketch in $name")
+            val restored = c.sketches.restore(found)
+            refreshSketches()
+            val same = if (restored.same > 0) " ${restored.same} already here." else ""
+            message(if (restored.added.size == 1) "Added ${restored.added[0].name}.$same" else "Added ${restored.added.size} sketches.$same")
+            if (found.size == 1 && restored.added.size == 1) {
+                openSketchNow(restored.added[0])
+                withContext(Dispatchers.Main) { onOpened() }
+            }
+        } finally {
+            staging.deleteRecursively()
+        }
+    }
+
+    /** All sketches as one ZIP, in a place of the user's choice. */
+    fun backUp(context: Context, uri: Uri) = io {
+        saveAll()
+        val all = c.sketches.list().map { it.dir }
+        context.applicationContext.contentResolver.openOutputStream(uri, "wt")?.use { SketchArchive.write(all, it) }
+            ?: throw java.io.IOException("Can't write the backup")
+        message(if (all.size == 1) "Backed up 1 sketch" else "Backed up ${all.size} sketches")
+    }
+
+    /** One sketch as a ZIP in the cache, for sharing. */
+    suspend fun zipped(context: Context, sketch: SketchInfo, withSecrets: Boolean): File? = withContext(Dispatchers.IO) {
+        try {
+            saveAll()
+            val out = File(File(context.cacheDir, "export").apply { mkdirs() }, sketch.name + ".zip")
+            out.outputStream().use { SketchArchive.write(listOf(sketch.dir), it, if (withSecrets) emptySet() else SketchArchive.secrets(sketch.dir).toSet()) }
+            out
+        } catch (e: java.io.IOException) {
+            message(e.message ?: "Can't write the ZIP file")
+            null
+        }
     }
 
     /** Sketchbook → Open folder: copies a sketch folder from device storage, secrets.h and all. */

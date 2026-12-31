@@ -13,8 +13,8 @@ android {
         applicationId = "com.l0gic0l.anduino"
         minSdk = 29
         targetSdk = 37
-        versionCode = 19
-        versionName = "0.8.0"
+        versionCode = 20
+        versionName = "0.9.0"
 
         // The bundled proot binaries exist for these two ABIs only
         // (arm64 = phones/foldables, x86_64 = emulator).
@@ -70,6 +70,8 @@ android {
         unitTests.isReturnDefaultValues = true
         // For the screen tests.
         unitTests.isIncludeAndroidResources = true
+        // GitHub's log is all there is of a failure there.
+        unitTests.all { it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
     }
 }
 
