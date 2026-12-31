@@ -11,6 +11,7 @@ import java.io.File
 import com.l0gic0l.anduino.cli.ArduinoCli
 import com.l0gic0l.anduino.core.BuildActions
 import com.l0gic0l.anduino.core.ConsoleLog
+import com.l0gic0l.anduino.core.CrashDecoder
 import com.l0gic0l.anduino.core.JobManager
 import com.l0gic0l.anduino.core.Prefs
 import com.l0gic0l.anduino.core.ToolchainRepair
@@ -46,6 +47,7 @@ class AppContainer(private val context: Context) {
     val execServer = ExecServer(native, env.hostPath(NativeExec.CONF_GUEST_PATH)) { console.info(it) }
     val fastBuild = FastBuild(env, native, execServer, console)
     val build = BuildActions(env, cli, usbPorts, monitor, console, prefs, fastBuild)
+    val crashDecoder = CrashDecoder(env, cli)
     val repair = ToolchainRepair(env, cli, console)
 
     /** False until the Linux environment and arduino-cli are installed. */

@@ -47,6 +47,15 @@ class SerialMonitor(private val usbPorts: UsbPorts, private val scope: Coroutine
     /** Text received after the last newline. */
     val partial: StateFlow<String> = _partial.asStateFlow()
 
+    private val crashes = CrashWatcher()
+    private val _crash = MutableStateFlow<Crash?>(null)
+    /** The last crash that the board reported. */
+    val crash: StateFlow<Crash?> = _crash.asStateFlow()
+
+    fun dismissCrash() {
+        _crash.value = null
+    }
+
     val plotter = PlotterData(500)
     private val _plotVersion = MutableStateFlow(0L)
     /** Increments whenever [plotter] changes; read [plotter] under `synchronized(plotter)`. */
@@ -85,6 +94,7 @@ class SerialMonitor(private val usbPorts: UsbPorts, private val scope: Coroutine
             runCatching { t.setDtr(false); t.setRts(false) }
             transport = t
             assembler.reset()
+            synchronized(assembler) { crashes.reset() }
             val mgr = SerialInputOutputManager(t.port, object : SerialInputOutputManager.Listener {
                 override fun onNewData(data: ByteArray) = onData(data)
                 override fun onRunError(e: Exception) {
@@ -154,12 +164,15 @@ class SerialMonitor(private val usbPorts: UsbPorts, private val scope: Coroutine
             buffer.clear()
             dirty = true
         }
+        dismissCrash()
         synchronized(plotter) { plotter.clear() }
         _plotVersion.value++
     }
 
     private fun onData(data: ByteArray) {
-        val complete = synchronized(assembler) { assembler.feed(data) }
+        val complete = synchronized(assembler) {
+            assembler.feed(data).onEach { line -> crashes.feed(line)?.let { _crash.value = it } }
+        }
         if (complete.isNotEmpty()) {
             append(complete, outgoing = false)
             val now = System.currentTimeMillis()

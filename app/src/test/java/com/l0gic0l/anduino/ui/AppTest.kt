@@ -29,6 +29,7 @@ import com.l0gic0l.anduino.data.Corners
 import com.l0gic0l.anduino.data.PaletteStyle
 import com.l0gic0l.anduino.data.ThemeMode
 import com.l0gic0l.anduino.data.UiPrefs
+import com.l0gic0l.anduino.serial.CrashWatcherTest
 import com.l0gic0l.anduino.ui.adaptive.Fold
 import io.github.rosemoe.sora.widget.CodeEditor
 import kotlinx.coroutines.awaitCancellation
@@ -336,5 +337,43 @@ class AppTest {
         val csv = export.listFiles()!!.first { it.extension == "csv" }.readLines()
         assertEquals("ms,temp,hum", csv[0])
         assertEquals(121, csv.size)
+    }
+
+    @Test
+    fun aCrashLeadsToItsLine() {
+        open()
+        c.prefs.fqbn.set("esp32:esp32:esp32")
+        val sketch = "${c.env.rootPath}/root/Arduino/SmartDial"
+        val build = c.env.hostPath(c.cli.buildPathFor("SmartDial", "esp32:esp32:esp32")).apply { mkdirs() }
+        build.resolve("SmartDial.ino.elf").writeText("firmware")
+        val bin = c.env.hostPath("/root/tools/bin").apply { mkdirs() }
+        bin.resolve("xtensa-esp32-elf-addr2line").writeText("")
+        // Answers in place of proot, for what is run in the Linux environment.
+        compose.activity.filesDir.resolve("libproot.so").writeText(
+            """
+            |#!/bin/sh
+            |case "$*" in
+            |*addr2line*) cat <<'EOF'
+            |0x400d15f1: readKnob(int*) at $sketch/SmartDial.ino:12
+            |0x400d1625: loop() at $sketch/SmartDial.ino:14
+            |0x400d2f7d: loopTask(void*) at /root/.arduino15/packages/esp32/hardware/esp32/3.0.7/cores/esp32/main.cpp:74
+            |0x40088b9d: vPortTaskWrapper at /IDF/components/freertos/port.c:162
+            |EOF
+            |;;
+            |*show-properties*) echo "compiler.path=/root/tools/bin/"; echo "compiler.cpp.cmd=xtensa-esp32-elf-g++";;
+            |esac
+            """.trimMargin().replace("\"$*\"", "\"\$*\""),
+        )
+        tap("Serial")
+        receive(c.monitor, CrashWatcherTest.ESP32.trimIndent() + "\n")
+        until { compose.onAllNodesWithText("Find the line").fetchSemanticsNodes().isNotEmpty() }
+        picture("serial-crash")
+        tap("Find the line")
+        until { compose.onAllNodesWithText("readKnob(int*)").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("The board does not run the last build", substring = true).assertIsDisplayed()
+        picture("serial-crash-lines")
+        tap("loop()")
+        until { compose.onAllNodesWithText("SmartDial.ino").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("readKnob(int*)").assertDoesNotExist()
     }
 }
