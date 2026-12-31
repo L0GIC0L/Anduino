@@ -70,6 +70,8 @@ android {
         unitTests.isReturnDefaultValues = true
         // For the screen tests.
         unitTests.isIncludeAndroidResources = true
+        // GitHub's log is all there is of a failure there.
+        unitTests.all { it.testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
     }
 }
 

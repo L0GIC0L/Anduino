@@ -65,7 +65,13 @@ class AppTest {
         app.applicationInfo.nativeLibraryDir = app.filesDir.path
         // Without it an error message comes up at any time and covers what a test taps.
         app.filesDir.resolve("linux").mkdirs()
-        app.filesDir.resolve("libproot.so").apply { writeText(cli); setExecutable(true) }
+        // Written by a process of its own: a file this one has open to write goes along to whatever another
+        // thread starts at that moment, and until that ends Linux won't run it ("Text file busy").
+        val proot = app.filesDir.resolve("libproot.so")
+        ProcessBuilder("sh", "-c", "cat > \"$0\" && chmod 755 \"$0\"", proot.path).start().run {
+            outputStream.use { it.write(cli.toByteArray()) }
+            assertEquals(0, waitFor())
+        }
         return AppContainer(app)
     }
 
