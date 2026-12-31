@@ -1,0 +1,3 @@
+Back up all sketches to one ZIP file and restore them, on this phone or another. A restore never changes a sketch you have: one that differs comes in beside it.
+
+Share a single sketch as a ZIP from the sketchbook. If it has a file such as secrets.h, you are asked whether to leave it out. ZIP files with sketches in them, such as a download from GitHub, open too.

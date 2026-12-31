@@ -76,6 +76,36 @@ class SketchRepository(val sketchbook: File) {
         return dest
     }
 
+    /** What a restore did: the sketches it [added], and how many were here already, just the same. */
+    data class Restored(val added: List<File>, val same: Int)
+
+    /** Brings sketches back from a ZIP. A sketch here is never changed: one that differs comes in beside it. */
+    fun restore(sources: List<File>): Restored {
+        var same = 0
+        val added = sources.mapNotNull { source ->
+            if (hasSame(source)) {
+                same++
+                null
+            } else {
+                importSketchFolder(source).also { dest ->
+                    // Keep the times, by which the sketchbook is sorted.
+                    source.walkTopDown().filter { it.isFile }.forEach { File(dest, it.relativeTo(source).path).takeIf(File::isFile)?.setLastModified(it.lastModified()) }
+                }
+            }
+        }
+        return Restored(added, same)
+    }
+
+    /** Whether [source] is here already, under its own name or the one an earlier restore gave it. */
+    private fun hasSame(source: File): Boolean {
+        val files = SketchArchive.contents(source)
+        return list().filter { it.name == source.name || it.name.startsWith(source.name + "_") }.any { here ->
+            fun name(file: File, sketch: File) = file.relativeTo(sketch).path.let { if (it == sketch.name + ".ino") ".ino" else it }
+            val mine = SketchArchive.contents(here.dir).associateBy { name(it, here.dir) }
+            mine.size == files.size && files.all { f -> mine[name(f, source)]?.let { it.length() == f.length() && it.readBytes().contentEquals(f.readBytes()) } == true }
+        }
+    }
+
     /** Copies a file from elsewhere into a sketch (Add file from device). */
     fun importFileInto(sketchDir: File, fileName: String, input: InputStream): File {
         val name = File(fileName).name.trim()

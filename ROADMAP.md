@@ -5,6 +5,7 @@ something turns out to be slow, ugly or wrong on a real phone.
 
 ## Done
 
+- **0.9.0** Back up the whole sketchbook to a file and restore it, share a sketch as a ZIP, open a ZIP.
 - **0.8.0** Upload to the Raspberry Pi Pico and other boards with an RP2040 or RP2350.
 - **0.7.0** Crash decoder: when an ESP32 or ESP8266 crashes, see which line did it, and go there.
 - **0.6.0** Save or share the serial log and the plotter's data, filter the monitor, send earlier messages again.
@@ -12,12 +13,11 @@ something turns out to be slow, ugly or wrong on a real phone.
 
 ## Next
 
-- **Sketchbook backup:** save all sketches to a file and restore them, and share a sketch as a ZIP.
 - **Search** in all files of a sketch, and a list of the functions in a file.
+- **Code editing:** completion from the libraries a sketch includes, and formatting.
 
 ## Later
 
-- Code editing: completion from the libraries a sketch includes, and formatting.
 - Faster ESP32 uploads, and "Erase all flash".
 - Upload to SAMD boards (Zero, MKR) and STM32.
 - Code intelligence with `clangd`: go to a definition, errors while typing.
