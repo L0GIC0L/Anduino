@@ -5,18 +5,19 @@ something turns out to be slow, ugly or wrong on a real phone.
 
 ## Done
 
+- **0.8.0** Upload to the Raspberry Pi Pico and other boards with an RP2040 or RP2350.
 - **0.7.0** Crash decoder: when an ESP32 or ESP8266 crashes, see which line did it, and go there.
 - **0.6.0** Save or share the serial log and the plotter's data, filter the monitor, send earlier messages again.
 - **0.5.0** Upload to the Mega 2560, Leonardo, Micro and ESP8266. Errors of a failed build lead to their lines.
 
 ## Next
 
-- **Raspberry Pi Pico:** upload straight to the board's boot loader over USB, without a drive to copy a file to.
+- **Sketchbook backup:** save all sketches to a file and restore them, and share a sketch as a ZIP.
+- **Search** in all files of a sketch, and a list of the functions in a file.
 
 ## Later
 
-- Sketches: back up the sketchbook to a file and restore it, share a sketch as a ZIP, search in all files of a sketch.
-- Code editing: completion from the libraries a sketch includes, a list of the functions in a file, and formatting.
+- Code editing: completion from the libraries a sketch includes, and formatting.
 - Faster ESP32 uploads, and "Erase all flash".
 - Upload to SAMD boards (Zero, MKR) and STM32.
 - Code intelligence with `clangd`: go to a definition, errors while typing.
@@ -29,4 +30,4 @@ something turns out to be slow, ugly or wrong on a real phone.
 ## Needs a real board
 
 The uploaders are tested against simulated bootloaders. Reports on how they do with real boards help most, above all for
-the Mega, the Leonardo and the ESP8266.
+the Mega, the Leonardo, the ESP8266 and the Raspberry Pi Pico.

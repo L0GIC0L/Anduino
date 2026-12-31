@@ -107,7 +107,8 @@ What comes next is in [ROADMAP.md](ROADMAP.md).
 | Foreground service so long installs survive backgrounding | Done |
 | Code intelligence (clangd / arduino-language-server, go-to-definition, live errors) | Planned |
 | Debugger (OpenOCD + GDB) | Planned |
-| Upload for SAMD (bossac), RP2040 (UF2), STM32 | Planned — compile works; use "Export compiled binary" meanwhile |
+| Upload: Raspberry Pi Pico and other RP2040 and RP2350 boards, over the boot loader's own USB interface (PICOBOOT) | Done |
+| Upload for SAMD (bossac), STM32 | Planned — compile works; use "Export compiled binary" meanwhile |
 | Flasher stub for faster ESP32 uploads and "Erase all flash" | Planned |
 
 Boards: **compiling** works for any core that publishes Linux ARM64 (aarch64) tools —
