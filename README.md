@@ -86,7 +86,7 @@ What comes next is in [ROADMAP.md](ROADMAP.md).
 
 | Area | Status |
 |---|---|
-| Editor: C++ syntax highlighting, line numbers, bracket matching, undo/redo per tab, find & replace, keyword/identifier completion, symbol bar above the keyboard, autosave | Done |
+| Editor: C++ syntax highlighting, line numbers, bracket matching, undo/redo per tab, find & replace, find in all files of the sketch, a list of its functions, keyword/identifier completion, symbol bar above the keyboard, autosave | Done |
 | Multiple tabs (.ino/.h/.cpp), new/rename/delete sketch; open a whole sketch folder from phone storage (keeps secrets.h, src/); add a file from storage as a tab; open a single .ino or a ZIP | Done |
 | Back up the whole sketchbook to a ZIP and restore it, share one sketch as a ZIP (secrets.h left out if wanted) | Done |
 | Verify / Upload with streamed compiler output, cancel | Done |

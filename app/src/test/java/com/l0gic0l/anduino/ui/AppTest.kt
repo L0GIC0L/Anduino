@@ -12,6 +12,10 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
@@ -187,6 +191,36 @@ class AppTest {
         picture("light-problems")
         compose.onNodeWithContentDescription("Dismiss errors").performClick()
         until { editor.diagnostics == null }
+    }
+
+    @Test
+    fun theListOfFunctionsLeadsToThem() {
+        open()
+        compose.onNodeWithContentDescription("Functions").performClick()
+        until { compose.onAllNodesWithText("loop()").fetchSemanticsNodes().isNotEmpty() }
+        picture("light-functions")
+        tap("loop()")
+        val editor = editor()
+        until { editor.cursor.leftLine == 10 }
+        until { compose.onAllNodesWithText("loop()").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
+    fun aSearchInAllFilesLeadsToTheOtherFile() {
+        open()
+        File(c.sketches.sketchbook, "SmartDial/config.h").writeText("#pragma once\n#define PIN LED\n")
+        compose.onNodeWithContentDescription("Find").performClick()
+        compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).performTextInput("led")
+        tap("All files")
+        until { compose.onAllNodesWithText("5 times in 2 files").fetchSemanticsNodes().isNotEmpty() }
+        picture("light-search")
+        compose.onNode(hasScrollToNodeAction() and hasAnyDescendant(hasText("SmartDial.ino, line 4"))).performScrollToNode(hasText("config.h, line 2"))
+        tap("config.h, line 2")
+        val editor = editor()
+        until { editor.text.toString().startsWith("#pragma") && editor.cursor.leftLine == 1 }
+        assertEquals(12, editor.cursor.leftColumn)
+        until { editor.searcher.hasQuery() && editor.searcher.matchedPositionCount == 1 }
     }
 
     @Test

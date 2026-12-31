@@ -11,7 +11,11 @@ import com.l0gic0l.anduino.cli.Fqbn
 import com.l0gic0l.anduino.cli.LibraryExamples
 import com.l0gic0l.anduino.core.BuildActions
 import com.l0gic0l.anduino.core.JobScope
+import com.l0gic0l.anduino.core.Definition
 import com.l0gic0l.anduino.core.Problem
+import com.l0gic0l.anduino.core.SearchHit
+import com.l0gic0l.anduino.core.definitionsIn
+import com.l0gic0l.anduino.core.searchSketch
 import com.l0gic0l.anduino.sketch.SafImport
 import com.l0gic0l.anduino.sketch.SketchArchive
 import com.l0gic0l.anduino.sketch.SketchInfo
@@ -127,6 +131,16 @@ class IdeViewModel(private val c: AppContainer) : ViewModel() {
         _jump.value = problem
         return true
     }
+
+    /** The text of every file of the sketch as it is in the editor, saved or not. */
+    private fun texts(): List<Pair<String, String>> = _files.value.map { it.path to contentFor(it).toString() }
+
+    suspend fun search(query: String): List<SearchHit> = withContext(Dispatchers.Default) { searchSketch(texts(), query) }
+
+    /** The functions of every file, as far as it has any. */
+    suspend fun definitions(): List<Definition> = withContext(Dispatchers.Default) { texts().flatMap { (path, text) -> definitionsIn(path, text) } }
+
+    fun goTo(path: String, line: Int, column: Int = 1) = goTo(Problem(path, line, column, "", isError = false))
 
     fun jumped() {
         _jump.value = null
