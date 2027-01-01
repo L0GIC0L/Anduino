@@ -8,8 +8,8 @@ import java.security.MessageDigest
 import java.util.zip.Deflater
 
 /**
- * Talks to the Espressif ROM serial bootloader. This is a port of the parts of
- * esptool 5.x needed for `write-flash -z` in ROM mode (`--no-stub`), which every
+ * Talks to the Espressif ROM serial bootloader, or to the flasher stub that [startStub] runs in its place. This is a
+ * port of the parts of esptool 5.x needed for `write-flash -z`, with the stub and without it (`--no-stub`), which every
  * ESP32-family chip supports. The protocol is documented at
  * https://docs.espressif.com/projects/esptool/en/latest/esp32/advanced-topics/serial-protocol.html
  */
@@ -29,6 +29,11 @@ class EspLoader(
     class UnsupportedCommandError(op: Int) : IOException("ROM does not support command 0x%02x".format(op))
 
     class TimeoutError(message: String) : IOException(message)
+
+    /** The flasher stub answers now: it takes bigger blocks, writes while it receives, and can erase everything. */
+    var stubRuns = false
+        private set
+    private val blockSize get() = if (stubRuns) STUB_WRITE_SIZE else FLASH_WRITE_SIZE
 
     private val decoder = SlipDecoder()
     private val readBuf = ByteArray(4096)
@@ -145,6 +150,8 @@ class EspLoader(
             )
         }
         log("Connecting...")
+        // A reset ends the stub.
+        stubRuns = false
         var lastError: Exception? = null
         for (attempt in 0 until attempts) {
             checkCancelled()
@@ -302,20 +309,70 @@ class EspLoader(
 
     fun changeBaud(baud: Int) {
         log("Changing baud rate to $baud...")
-        command(OP_CHANGE_BAUDRATE, le32(baud.toLong()) + le32(0))
+        command(OP_CHANGE_BAUDRATE, le32(baud.toLong()) + le32(if (stubRuns) ROM_BAUD.toLong() else 0))
         port.setBaudRate(baud)
         sleep(50) // get rid of garbage sent during the change
         flushInput()
     }
 
+    // ---------------------------------------------------------------- stub
+
+    /** Loads [stub] into the chip's memory and runs it. Throws when it does not come up; the chip needs a reset then. */
+    fun startStub(stub: EspStub) {
+        log("Starting the fast uploader on the chip...")
+        for ((address, bytes) in stub.segments) {
+            val blocks = (bytes.size + RAM_BLOCK_SIZE - 1) / RAM_BLOCK_SIZE
+            checkCommand(
+                "enter RAM download mode", OP_MEM_BEGIN,
+                le32(bytes.size.toLong()) + le32(blocks.toLong()) + le32(RAM_BLOCK_SIZE.toLong()) + le32(address),
+            )
+            for (seq in 0 until blocks) {
+                val block = bytes.copyOfRange(seq * RAM_BLOCK_SIZE, minOf((seq + 1) * RAM_BLOCK_SIZE, bytes.size))
+                checkCommand("write to target RAM", OP_MEM_DATA, le32(block.size.toLong()) + le32(seq.toLong()) + le32(0) + le32(0) + block, checksum(block))
+            }
+        }
+        // The stub may start before the answer to this is out, so only its greeting counts.
+        sendCommand(OP_MEM_END, le32(0) + le32(stub.entry), 0)
+        val deadline = clock() + DEFAULT_TIMEOUT_MS
+        while (clock() < deadline) {
+            if (readPacket(DEFAULT_TIMEOUT_MS).contentEquals(STUB_GREETING)) {
+                stubRuns = true
+                return
+            }
+        }
+        throw TimeoutError("The fast uploader did not answer")
+    }
+
+    /**
+     * Erases the whole flash of [size] bytes. The ROM has no command for it, but it erases what it is told to write
+     * before the first block: so it gets to hear of writes that never come, and is asked whether the first one worked.
+     */
+    fun eraseFlash(chip: EspChip, size: Long, onProgress: (Float?) -> Unit) {
+        log("Erasing all flash...")
+        if (stubRuns) {
+            onProgress(null)
+            checkCommand("erase flash", OP_ERASE_FLASH, timeoutMs = CHIP_ERASE_TIMEOUT_MS)
+            return
+        }
+        for (offset in 0 until size step ERASE_STEP.toLong()) {
+            checkCancelled()
+            flashDeflBegin(chip, ERASE_STEP, 1, offset)
+            if (offset == 0L && flashMd5(0, ERASE_STEP) != md5Hex(ByteArray(ERASE_STEP) { 0xFF.toByte() })) {
+                throw UploadException("The chip did not erase its flash. Turn off \"Erase all flash\" in the board's options to upload without it.")
+            }
+            onProgress((offset + ERASE_STEP).toFloat() / size)
+        }
+    }
+
     // ---------------------------------------------------------------- flashing
 
     fun flashDeflBegin(chip: EspChip, size: Int, compressedSize: Int, offset: Long): Int {
-        val numBlocks = (compressedSize + FLASH_WRITE_SIZE - 1) / FLASH_WRITE_SIZE
-        val eraseBlocks = (size + FLASH_WRITE_SIZE - 1) / FLASH_WRITE_SIZE
-        val writeSize = eraseBlocks.toLong() * FLASH_WRITE_SIZE // ROM wants the erase size rounded up
-        var params = le32(writeSize) + le32(numBlocks.toLong()) + le32(FLASH_WRITE_SIZE.toLong()) + le32(offset)
-        if (chip.romSupportsEncryptedFlag) params += le32(0)
+        val numBlocks = (compressedSize + blockSize - 1) / blockSize
+        val eraseBlocks = (size + blockSize - 1) / blockSize
+        // The ROM wants the erase size rounded up, the stub the number of bytes.
+        val writeSize = if (stubRuns) size.toLong() else eraseBlocks.toLong() * blockSize
+        var params = le32(writeSize) + le32(numBlocks.toLong()) + le32(blockSize.toLong()) + le32(offset)
+        if (stubRuns || chip.romSupportsEncryptedFlag) params += le32(0)
         checkCommand(
             "enter compressed flash mode",
             OP_FLASH_DEFL_BEGIN,
@@ -373,25 +430,26 @@ class EspLoader(
         log("${image.data.size} bytes written, each block with a checksum.")
     }
 
-    /** ROM loaders return the MD5 as 32 ASCII hex characters. */
+    /** ROM loaders return the MD5 as 32 ASCII hex characters, the stub as 16 bytes. */
     fun flashMd5(address: Long, size: Int): String {
         val res = checkCommand(
             "calculate md5sum",
             OP_SPI_FLASH_MD5,
             le32(address) + le32(size.toLong()) + le32(0) + le32(0),
-            respDataLen = 32,
+            respDataLen = if (stubRuns) 16 else 32,
             timeoutMs = timeoutPerMb(MD5_TIMEOUT_PER_MB_MS, size.toLong()),
         )
-        return String(res.data, Charsets.US_ASCII).lowercase()
+        return if (stubRuns) res.data.joinToString("") { "%02x".format(it) } else String(res.data, Charsets.US_ASCII).lowercase()
     }
 
     class Image(val address: Long, val data: ByteArray, val name: String)
 
     /**
-     * Writes all [images] compressed and verifies each one by MD5.
+     * Writes all [images] compressed and verifies each one by MD5. With the stub, which reads the flash quickly, an
+     * image that is there already is left alone, unless the flash [isErased].
      * [onProgress] receives overall progress 0..1.
      */
-    fun writeFlash(chip: EspChip, images: List<Image>, onProgress: (Float) -> Unit) {
+    fun writeFlash(chip: EspChip, images: List<Image>, isErased: Boolean = false, onProgress: (Float) -> Unit) {
         val prepared = images.map { img ->
             val padded = padTo(img.data, 4)
             Triple(img, padded, deflate(padded))
@@ -400,18 +458,28 @@ class EspLoader(
         var sent = 0L
         for ((img, data, compressed) in prepared) {
             checkCancelled()
+            val expected = md5Hex(data)
+            if (stubRuns && !isErased && flashMd5(img.address, data.size) == expected) {
+                log("${img.name} has not changed.")
+                sent += compressed.size
+                onProgress(sent.toFloat() / totalCompressed)
+                continue
+            }
             log("Erasing and writing ${img.name} at 0x%08x (%d bytes, %d compressed)...".format(img.address, data.size, compressed.size))
+            // The flash is written before a block is answered, or while the next one is on its way, and a block of
+            // zeros can stand for a great deal of flash.
+            val timeout = maxOf(BLOCK_TIMEOUT_MS, timeoutPerMb(ERASE_REGION_TIMEOUT_PER_MB_MS, data.size.toLong()))
             val blocks = flashDeflBegin(chip, data.size, compressed.size, img.address)
             for (seq in 0 until blocks) {
                 checkCancelled()
-                val from = seq * FLASH_WRITE_SIZE
-                val block = compressed.copyOfRange(from, minOf(from + FLASH_WRITE_SIZE, compressed.size))
-                // The ROM writes the block to flash before ACKing, so allow for slow flash.
-                flashDeflBlock(block, seq, timeoutMs = BLOCK_TIMEOUT_MS)
+                val from = seq * blockSize
+                val block = compressed.copyOfRange(from, minOf(from + blockSize, compressed.size))
+                flashDeflBlock(block, seq, timeout)
                 sent += block.size
                 onProgress(sent.toFloat() / totalCompressed)
             }
-            val expected = md5Hex(data)
+            // Answered once the last block is written. The ROM would leave the upload mode.
+            if (stubRuns) checkCommand("finish writing", OP_FLASH_DEFL_END, le32(1), timeoutMs = timeout)
             val actual = flashMd5(img.address, data.size)
             if (expected != actual) {
                 throw UploadException("MD5 of ${img.name} does not match (expected $expected, got $actual)")
@@ -426,6 +494,9 @@ class EspLoader(
 
         const val OP_FLASH_BEGIN = 0x02
         const val OP_FLASH_DATA = 0x03
+        const val OP_MEM_BEGIN = 0x05
+        const val OP_MEM_END = 0x06
+        const val OP_MEM_DATA = 0x07
         const val OP_SYNC = 0x08
         const val OP_READ_REG = 0x0A
         const val OP_SPI_SET_PARAMS = 0x0B
@@ -436,10 +507,15 @@ class EspLoader(
         const val OP_FLASH_DEFL_END = 0x12
         const val OP_SPI_FLASH_MD5 = 0x13
         const val OP_GET_SECURITY_INFO = 0x14
+        /** Only the stub knows this one. */
+        const val OP_ERASE_FLASH = 0xD0
 
         const val ROM_INVALID_RECV_MSG = 0x05
         const val STATUS_BYTES = 2
         const val FLASH_WRITE_SIZE = 0x400
+        const val STUB_WRITE_SIZE = 0x4000
+        const val RAM_BLOCK_SIZE = 0x1800
+        const val ERASE_STEP = 256 * 1024
         const val CHIP_DETECT_MAGIC_REG_ADDR = 0x40001000L
         const val ESPRESSIF_VID = 0x303A
         const val USB_JTAG_SERIAL_PID = 0x1001
@@ -448,12 +524,14 @@ class EspLoader(
         const val DEFAULT_TIMEOUT_MS = 3000
         const val SYNC_TIMEOUT_MS = 100
         const val BLOCK_TIMEOUT_MS = 10_000
+        const val CHIP_ERASE_TIMEOUT_MS = 120_000
         const val MD5_TIMEOUT_PER_MB_MS = 8000L
         const val ERASE_REGION_TIMEOUT_PER_MB_MS = 40_000L
         const val DEFAULT_RESET_DELAY_MS = 50L
         const val EXTRA_RESET_DELAY_MS = 550L
         const val WRITE_BLOCK_ATTEMPTS = 3
 
+        private val STUB_GREETING = "OHAI".toByteArray()
         private val SYNC_PAYLOAD = byteArrayOf(0x07, 0x07, 0x12, 0x20) + ByteArray(32) { 0x55 }
         private val BOOT_LOG = Regex("boot:(0x[0-9a-fA-F]+)(.*waiting for download)?", RegexOption.DOT_MATCHES_ALL)
 

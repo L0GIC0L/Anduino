@@ -52,7 +52,8 @@ What comes next is in [ROADMAP.md](ROADMAP.md).
 * **Why native uploaders:** Android does not expose `/dev/ttyUSB*` to apps; USB devices
   are only reachable through the `UsbManager` Java API. Instead of esptool/avrdude, the
   app speaks the bootloader protocols itself (`flash/EspLoader.kt` is a port of the parts
-  of esptool 5.x used by `write-flash -z --no-stub`).
+  of esptool 5.x used by `write-flash -z`, with its flasher stub and, where that does not run,
+  with the ROM alone).
 * **Compilation** is exactly `arduino-cli compile`, so build options, partition schemes,
   `build_opt.h`, libraries and examples behave as on a desktop.
 * **Fast native compiler.** proot intercepts every file lookup; ESP32 builds search ~400
@@ -97,7 +98,7 @@ What comes next is in [ROADMAP.md](ROADMAP.md).
 | Serial Monitor (baud, line ending, timestamps, autoscroll, DTR/RTS, filter, messages sent before, log to a file) | Done |
 | Crash decoder: when an ESP32 or ESP8266 crashes, its backtrace as functions and lines, with a tap to the line in the sketch | Done |
 | Serial Plotter (IDE 2 format: `1 2 3`, `a:1,b:2`, up to 16 series, pause, window size, legend toggles, data as CSV) | Done |
-| Upload: ESP32, S2, S3, C2, C3, C5, C6, C61, H2, P4 over USB-UART bridges and native USB-Serial/JTAG; 1200 bps touch for TinyUSB boards | Done (ROM loader) |
+| Upload: ESP32, S2, S3, C2, C3, C5, C6, C61, H2, P4 over USB-UART bridges (with Espressif's flasher stub, except P4) and native USB-Serial/JTAG; parts that have not changed are left alone; "Erase all flash" from the board's options; 1200 bps touch for TinyUSB boards | Done |
 | Upload: AVR via STK500v1 (Uno, Nano, Pro Mini, Duemilanove), STK500v2 (Mega 2560, Mega ADK) and AVR109 (Leonardo, Micro, Pro Micro) | Done |
 | Upload: ESP8266 (NodeMCU, D1 mini) at 115200 baud, checked by block checksums | Done |
 | Errors of a failed build: a bar to step through them, a tap goes to the line, underlined in the editor, search for a missing library | Done |
@@ -110,7 +111,6 @@ What comes next is in [ROADMAP.md](ROADMAP.md).
 | Debugger (OpenOCD + GDB) | Planned |
 | Upload: Raspberry Pi Pico and other RP2040 and RP2350 boards, over the boot loader's own USB interface (PICOBOOT) | Done |
 | Upload for SAMD (bossac), STM32 | Planned — compile works; use "Export compiled binary" meanwhile |
-| Flasher stub for faster ESP32 uploads and "Erase all flash" | Planned |
 
 Boards: **compiling** works for any core that publishes Linux ARM64 (aarch64) tools —
 the same requirement as running Arduino IDE 2 on a 64-bit Raspberry Pi. Arduino AVR and
@@ -191,7 +191,8 @@ Anduino's own code is MIT (see `LICENSE`). Bundled third-party components:
 proot (GPL-2.0, binaries from the Termux project, source: https://github.com/termux/proot),
 glibc (LGPL-2.1, Ubuntu 24.04 `libc6` package, source: the Ubuntu `glibc` source package),
 talloc (LGPL-3.0), libandroid-shmem (BSD-3-Clause), sora-editor (LGPL-2.1),
-usb-serial-for-android (MIT), VS Code C++ grammar and Dark+/Light+ themes via
+usb-serial-for-android (MIT), Espressif's flasher stubs (Apache-2.0 or MIT, source:
+https://github.com/espressif/esp-flasher-stub), VS Code C++ grammar and Dark+/Light+ themes via
 tm-grammars/tm-themes (MIT). Downloaded at runtime, not bundled: Ubuntu packages,
 arduino-cli (GPL-3.0), board cores and libraries under their own licences.
 

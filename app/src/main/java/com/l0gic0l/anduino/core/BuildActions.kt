@@ -8,6 +8,8 @@ import com.l0gic0l.anduino.flash.BuildProperties
 import com.l0gic0l.anduino.flash.EspChip
 import com.l0gic0l.anduino.flash.EspFlashPlan
 import com.l0gic0l.anduino.flash.EspLoader
+import com.l0gic0l.anduino.flash.EspStub
+import com.l0gic0l.anduino.flash.EspUpload
 import com.l0gic0l.anduino.flash.FlashPlanParser
 import com.l0gic0l.anduino.flash.IntelHex
 import com.l0gic0l.anduino.flash.PicoBoot
@@ -40,6 +42,8 @@ class BuildActions(
     private val console: ConsoleLog,
     private val prefs: Prefs,
     private val fastBuild: FastBuild,
+    /** Reads a text file among the app's assets. */
+    private val asset: (String) -> String,
 ) {
     private val _problems = MutableStateFlow<List<Problem>>(emptyList())
     /** What the last build found wrong in the files of the sketch, errors first. */
@@ -191,21 +195,9 @@ class BuildActions(
                     log = { console.info(it) },
                     checkCancelled = { if (coroutineJob?.isActive == false) throw UploadCancelledException() },
                 )
-                loader.connect(resetMode)
-                val chip = loader.detectChip()
-                console.info("Chip is ${chip.displayName}")
-                if (chip != expected) {
-                    throw UploadException(
-                        "The connected chip is ${chip.displayName} but the sketch was compiled for ${expected.displayName}. " +
-                            "Select the matching board.",
-                    )
-                }
-                loader.spiAttach(chip)
-                loader.setFlashParameters(plan.flashSizeBytes ?: (4L * 1024 * 1024))
+                val stub = runCatching { EspStub.parse(asset("esp-stubs/${expected.mcu}.json")) }.getOrNull()
+                EspUpload(transport, loader, expected, stub, plan, resetMode, { console.info(it) }, job::step).run(images)
                 val nativeUsb = transport.usbVendorId == EspLoader.ESPRESSIF_VID
-                if (!nativeUsb && plan.uploadBaud != EspLoader.ROM_BAUD) loader.changeBaud(plan.uploadBaud)
-                if (plan.eraseAll) console.info("Note: \"Erase all flash\" needs the flasher stub; only the written regions are erased.")
-                loader.writeFlash(chip, images) { p -> job.step("Writing flash", p) }
                 if (transport.usbProductId == 0x0002 && nativeUsb) {
                     console.info("Board is in USB download mode: press RESET to start the new firmware.")
                 } else {

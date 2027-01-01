@@ -46,7 +46,7 @@ class AppContainer(private val context: Context) {
     )
     val execServer = ExecServer(native, env.hostPath(NativeExec.CONF_GUEST_PATH)) { console.info(it) }
     val fastBuild = FastBuild(env, native, execServer, console)
-    val build = BuildActions(env, cli, usbPorts, monitor, console, prefs, fastBuild)
+    val build = BuildActions(env, cli, usbPorts, monitor, console, prefs, fastBuild) { path -> context.assets.open(path).bufferedReader().use { it.readText() } }
     val crashDecoder = CrashDecoder(env, cli)
     val repair = ToolchainRepair(env, cli, console)
 

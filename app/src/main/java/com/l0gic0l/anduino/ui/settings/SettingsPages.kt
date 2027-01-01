@@ -196,4 +196,4 @@ internal fun settingsPages(p: UiPrefs, tools: ToolSettings, act: SettingsActions
 
 internal const val STAYS = "Your sketches, board, board packages and libraries stay."
 private const val MADE_OF = "Builds with arduino-cli (GPL-3.0) inside an Ubuntu rootfs run by proot (GPL-2.0, from Termux). " +
-    "Editor: sora-editor (LGPL-2.1). USB: usb-serial-for-android (MIT)."
+    "Editor: sora-editor (LGPL-2.1). USB: usb-serial-for-android (MIT). ESP32 uploads: Espressif's flasher stubs (Apache-2.0 or MIT)."
