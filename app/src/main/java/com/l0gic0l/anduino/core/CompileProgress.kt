@@ -35,6 +35,8 @@ class CompileProgress(
     var cachedChecks = 0
         private set
 
+    /** Called from two threads, one for the output and one for the errors. */
+    @Synchronized
     fun accept(line: OutputLine): Decision {
         val text = line.text.trim()
         noteError(text)
@@ -76,8 +78,9 @@ class CompileProgress(
     }
 
     private fun enterPhase(name: String) {
-        // While it looks for libraries, the compiler complains about headers that are found a moment later.
-        if (name == "Compiling sketch") problems.clear()
+        // While it looks for libraries, the compiler complains about headers that are found a moment later. Only those go:
+        // errors come through a pipe of their own, so the sketch's can be read before this line.
+        if (name == "Compiling sketch") problems.removeAll { it.missingHeader != null }
         val now = clock()
         phaseMillis[phase] = (phaseMillis[phase] ?: 0) + (now - phaseStarted)
         phase = name

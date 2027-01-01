@@ -29,4 +29,12 @@ class ProblemTest {
         repeat(2) { p.accept(OutputLine("/x/a.ino:4:1: error: expected ';'", true)) }
         assertEquals(listOf(4), p.problems.map { it.line })
     }
+
+    @Test
+    fun keepsAnErrorThatIsReadBeforeTheLineOfItsPhase() {
+        val p = CompileProgress(showCommands = false)
+        p.accept(OutputLine("/x/a.ino:4:1: error: expected ';'", true))
+        p.accept(OutputLine("Compiling sketch...", false))
+        assertEquals(listOf(4), p.problems.map { it.line })
+    }
 }
