@@ -1,0 +1,1 @@
+Upload to STM32 boards over the boot loader that every chip has built in. In the board's options, set the upload method to "STM32CubeProgrammer (Serial)" for a serial adapter or "STM32CubeProgrammer (DFU)" for the board's own USB. Hold BOOT0 and tap RESET, then upload. Only the pages the sketch needs are erased, and what is written is checked.

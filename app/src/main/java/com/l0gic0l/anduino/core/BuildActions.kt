@@ -5,6 +5,7 @@ import com.l0gic0l.anduino.cli.CliException
 import com.l0gic0l.anduino.env.LinuxEnv
 import com.l0gic0l.anduino.flash.Avr109
 import com.l0gic0l.anduino.flash.BuildProperties
+import com.l0gic0l.anduino.flash.DfuSe
 import com.l0gic0l.anduino.flash.EspChip
 import com.l0gic0l.anduino.flash.EspFlashPlan
 import com.l0gic0l.anduino.flash.EspLoader
@@ -18,6 +19,7 @@ import com.l0gic0l.anduino.flash.SamBaPlan
 import com.l0gic0l.anduino.flash.SerialTransport
 import com.l0gic0l.anduino.flash.Stk500v1
 import com.l0gic0l.anduino.flash.Stk500v2
+import com.l0gic0l.anduino.flash.Stm32Serial
 import com.l0gic0l.anduino.flash.Uf2
 import com.l0gic0l.anduino.flash.UploadCancelledException
 import com.l0gic0l.anduino.flash.UploadException
@@ -135,6 +137,13 @@ class BuildActions(
                     uploadAvr(job, props, buildPath, port, AvrProtocol.of(protocol)!!)
                 tool in BOSSAC_TOOLS && props["build.mcu"] in SAMD_CORES -> uploadSamd(job, props, buildPath, port)
                 tool in PICO_TOOLS -> uploadPico(job, props, buildPath, port)
+                tool == STM32_TOOL && protocol == "serial" -> uploadStm32Serial(job, props, buildPath, port)
+                tool == STM32_TOOL && protocol == "dfu" -> uploadStm32Dfu(job, props, buildPath, port)
+                // The other methods need a programmer or the drive of a Nucleo.
+                tool == STM32_TOOL || tool in STM32_OTHER_TOOLS -> throw UploadException(
+                    "Anduino uploads to STM32 boards over their built-in boot loader. In the board's options, set the upload method to " +
+                        "\"STM32CubeProgrammer (Serial)\" for a serial adapter or \"STM32CubeProgrammer (DFU)\" for the board's own USB.",
+                )
                 else -> throw UploadException(
                     "This board uploads with \"$tool\" ($protocol), which has no Android implementation yet. " +
                         "The compiled files are in ${env.hostPath(buildPath)}; use Export binary to share them.",
@@ -297,6 +306,53 @@ class BuildActions(
         }
     }
 
+    // ------------------------------------------------------------------ STM32
+
+    private fun stm32Start(props: Map<String, String>) = number(props["upload.start"]) ?: Stm32Serial.FLASH
+
+    private fun stm32Offset(props: Map<String, String>) = number(props["build.flash_offset"])?.toInt() ?: 0
+
+    private fun number(text: String?): Long? = text?.trim()?.let { if (it.startsWith("0x", true)) it.drop(2).toLongOrNull(16) else it.toLongOrNull() }
+
+    private suspend fun uploadStm32Serial(job: JobScope, props: Map<String, String>, buildPath: String, port: String) {
+        val file = output(props, buildPath, "bin")
+        if (isDfu(port)) {
+            throw UploadException("The selected port is the board's USB boot loader. Set the upload method to \"STM32CubeProgrammer (DFU)\", or pick a serial adapter.")
+        }
+        job.step("Connecting to STM32", null)
+        withUploader(port, STM32_BAUD, evenParity = true) { transport, checkCancelled ->
+            Stm32Serial(transport, { console.info(it) }, checkCancelled = checkCancelled)
+                .upload(file.readBytes(), stm32Offset(props), stm32Start(props)) { job.step("Writing flash", it) }
+        }
+        console.info("Set BOOT0 back to 0, or the boot loader starts again at the next reset.")
+    }
+
+    private suspend fun uploadStm32Dfu(job: JobScope, props: Map<String, String>, buildPath: String, port: String) {
+        val file = output(props, buildPath, "bin")
+        var device = port
+        if (!isDfu(port)) {
+            job.step("Waiting for the boot loader", null)
+            console.info("Hold BOOT0 and tap RESET, or plug the board in with BOOT0 at 1. If Android asks, allow the device.")
+            device = usbPorts.awaitNewPort(emptySet(), { DfuSe.isBootLoader(it.vendorId, it.productId) }, 30_000)?.deviceName
+                ?: throw UploadException("The board did not show up in its boot loader. Hold BOOT0, tap RESET and retry.")
+        }
+        job.step("Uploading ${file.length() / 1024} KB", null)
+        val transport = usbPorts.openDfu(device)
+        val coroutineJob = coroutineContext[Job]
+        try {
+            withContext(Dispatchers.IO) {
+                DfuSe(transport, { console.info(it) }) { if (coroutineJob?.isActive == false) throw UploadCancelledException() }
+                    .upload(file.readBytes(), Stm32Serial.FLASH + stm32Offset(props), stm32Start(props)) { job.step("Writing flash", it) }
+            }
+            console.success("Upload complete.")
+        } finally {
+            transport.close()
+        }
+    }
+
+    private fun isDfu(port: String) =
+        usbPorts.ports.value.firstOrNull { it.deviceName == port }?.let { DfuSe.isBootLoader(it.vendorId, it.productId) } == true
+
     // ------------------------------------------------------------------ shared
 
     private fun output(props: Map<String, String>, buildPath: String, extension: String): File {
@@ -317,8 +373,8 @@ class BuildActions(
         return usbPorts.awaitNewPort(before, isWanted)?.deviceName ?: throw UploadException("Board did not reappear in bootloader mode. $hint")
     }
 
-    private suspend fun withUploader(port: String, baud: Int, block: (SerialTransport, checkCancelled: () -> Unit) -> Unit) {
-        val transport = usbPorts.open(port, baud)
+    private suspend fun withUploader(port: String, baud: Int, evenParity: Boolean = false, block: (SerialTransport, checkCancelled: () -> Unit) -> Unit) {
+        val transport = usbPorts.open(port, baud, evenParity)
         val coroutineJob = coroutineContext[Job]
         try {
             withContext(Dispatchers.IO) { block(transport) { if (coroutineJob?.isActive == false) throw UploadCancelledException() } }
@@ -345,6 +401,11 @@ class BuildActions(
         private val SAMD_CORES = setOf("cortex-m0plus", "cortex-m4")
         /** What the cores for the Raspberry Pi Pico upload with. */
         private val PICO_TOOLS = setOf("uf2conv", "rp2040load", "picotool")
+
+        private const val STM32_TOOL = "stm32CubeProg"
+        private val STM32_OTHER_TOOLS = setOf("massStorageCopy", "bmp_upload", "hid_upload", "maple_upload", "openocd_upload")
+        /** What ST's own programmer uses. */
+        private const val STM32_BAUD = 115200
 
         fun formatDuration(seconds: Long): String =
             if (seconds < 60) "$seconds s" else "%d min %02d s".format(seconds / 60, seconds % 60)

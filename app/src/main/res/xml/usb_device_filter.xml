@@ -18,4 +18,6 @@
     <usb-device vendor-id="11914" />
     <usb-device vendor-id="6991" />
     <usb-device vendor-id="10374" />
+    <!-- STMicroelectronics: STM32 boot loader and STM32duino's serial port -->
+    <usb-device vendor-id="1155" />
 </resources>
