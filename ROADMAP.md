@@ -5,6 +5,7 @@ something turns out to be slow, ugly or wrong on a real phone.
 
 ## Done
 
+- **0.13.0** Upload to boards with a SAMD21 or SAMD51: Zero, MKR, Nano 33 IoT, and those of Adafruit and Seeed.
 - **0.12.0** Faster ESP32 uploads with Espressif's flasher stub, and "Erase all flash".
 - **0.11.0** Completion from the libraries a sketch includes and from the board's core, and "Fix indentation".
 - **0.10.0** Search in all files of a sketch, and a list of its functions.
@@ -16,7 +17,7 @@ something turns out to be slow, ugly or wrong on a real phone.
 
 ## Next
 
-- Upload to SAMD boards (Zero, MKR) and STM32.
+- Upload to STM32 boards.
 
 ## Later
 
@@ -31,4 +32,4 @@ something turns out to be slow, ugly or wrong on a real phone.
 ## Needs a real board
 
 The uploaders are tested against simulated bootloaders. Reports on how they do with real boards help most, above all for
-the Mega, the Leonardo, the ESP8266 and the Raspberry Pi Pico.
+the Mega, the Leonardo, the ESP8266, the Raspberry Pi Pico and the SAMD boards.

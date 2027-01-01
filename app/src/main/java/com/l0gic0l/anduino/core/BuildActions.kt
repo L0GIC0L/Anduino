@@ -13,6 +13,8 @@ import com.l0gic0l.anduino.flash.EspUpload
 import com.l0gic0l.anduino.flash.FlashPlanParser
 import com.l0gic0l.anduino.flash.IntelHex
 import com.l0gic0l.anduino.flash.PicoBoot
+import com.l0gic0l.anduino.flash.SamBa
+import com.l0gic0l.anduino.flash.SamBaPlan
 import com.l0gic0l.anduino.flash.SerialTransport
 import com.l0gic0l.anduino.flash.Stk500v1
 import com.l0gic0l.anduino.flash.Stk500v2
@@ -131,6 +133,7 @@ class BuildActions(
                 tool.startsWith("esptool") -> uploadEsp(job, props, buildPath, port)
                 tool == "avrdude" && AvrProtocol.of(protocol) != null ->
                     uploadAvr(job, props, buildPath, port, AvrProtocol.of(protocol)!!)
+                tool in BOSSAC_TOOLS && props["build.mcu"] in SAMD_CORES -> uploadSamd(job, props, buildPath, port)
                 tool in PICO_TOOLS -> uploadPico(job, props, buildPath, port)
                 else -> throw UploadException(
                     "This board uploads with \"$tool\" ($protocol), which has no Android implementation yet. " +
@@ -251,6 +254,22 @@ class BuildActions(
         }
     }
 
+    // ------------------------------------------------------------------ SAMD21 and SAMD51
+
+    private suspend fun uploadSamd(job: JobScope, props: Map<String, String>, buildPath: String, port: String) {
+        val file = output(props, buildPath, "bin")
+        val plan = SamBaPlan.of(props)
+        var device = port
+        if (props["upload.use_1200bps_touch"] == "true") {
+            console.info("The board comes back as another USB device now. If Android asks, allow it.")
+            device = touch(job, props, port, "Double-tap RESET, pick the board's new port and retry.")
+        }
+        job.step("Uploading ${file.length()} bytes")
+        withUploader(device, props["upload.speed"]?.toIntOrNull() ?: 115200) { transport, checkCancelled ->
+            SamBa(transport, { console.info(it) }, checkCancelled).upload(file.readBytes(), plan.offset, plan.eraseAll) { job.step("Writing flash", it) }
+        }
+    }
+
     // ------------------------------------------------------------------ RP2040 and RP2350
 
     private suspend fun uploadPico(job: JobScope, props: Map<String, String>, buildPath: String, port: String) {
@@ -320,6 +339,10 @@ class BuildActions(
 
     companion object {
         const val OTA_PREFIX = "ota:"
+        /** The cores of Arduino and Adafruit for SAMD boards. The MKR Vidor has one of its own, for its FPGA. */
+        private val BOSSAC_TOOLS = setOf("bossac", "bossac18")
+        /** What the SAMD cores call their processors; other boards that upload with bossac need another offset and chip. */
+        private val SAMD_CORES = setOf("cortex-m0plus", "cortex-m4")
         /** What the cores for the Raspberry Pi Pico upload with. */
         private val PICO_TOOLS = setOf("uf2conv", "rp2040load", "picotool")
 
