@@ -13,8 +13,8 @@ android {
         applicationId = "com.l0gic0l.anduino"
         minSdk = 29
         targetSdk = 37
-        versionCode = 21
-        versionName = "0.10.0"
+        versionCode = 22
+        versionName = "0.11.0"
 
         // The bundled proot binaries exist for these two ABIs only
         // (arm64 = phones/foldables, x86_64 = emulator).

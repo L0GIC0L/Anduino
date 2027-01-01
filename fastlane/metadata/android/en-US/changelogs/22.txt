@@ -1,0 +1,2 @@
+The editor knows your libraries. Type a dot after an object and it lists what that object can do, with the arguments, read from the libraries your sketch includes and from the core of your board. It completes the names of installed headers after #include, too. "Fix indentation" in the menu puts the lines of a file in order, and undo takes it back in one step.
+Errors of a build that fails quickly no longer go missing from the list.

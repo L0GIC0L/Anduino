@@ -38,6 +38,8 @@ import com.l0gic0l.anduino.data.UiPrefs
 import com.l0gic0l.anduino.serial.CrashWatcherTest
 import com.l0gic0l.anduino.ui.adaptive.Fold
 import io.github.rosemoe.sora.widget.CodeEditor
+import io.github.rosemoe.sora.widget.component.EditorAutoCompletion
+import io.github.rosemoe.sora.widget.component.EditorCompletionAdapter
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -221,6 +223,39 @@ class AppTest {
         until { editor.text.toString().startsWith("#pragma") && editor.cursor.leftLine == 1 }
         assertEquals(12, editor.cursor.leftColumn)
         until { editor.searcher.hasQuery() && editor.searcher.matchedPositionCount == 1 }
+    }
+
+    @Test
+    fun theEditorKnowsTheLibraries() {
+        open()
+        File(c.sketches.sketchbook, "libraries/Glass/src").mkdirs()
+        File(c.sketches.sketchbook, "libraries/Glass/src/Glass.h").writeText(
+            "class Glass {\n public:\n  bool begin(uint8_t address = 0x3C);\n  void drawText(int x, int y, const char *text);\n  void drawText(int x, int y, int n);\n  void drawPixel(int x, int y);\n};\n",
+        )
+        val editor = editor()
+        fun type(text: String) = compose.runOnUiThread { editor.setSelection(editor.text.lineCount - 1, 0); editor.commitText(text) }
+        val completion = editor.getComponent(EditorAutoCompletion::class.java)
+        val adapter = EditorAutoCompletion::class.java.getDeclaredField("adapter").apply { isAccessible = true }.get(completion) as EditorCompletionAdapter
+        // The list opens a moment after it is found, on the clock of the main thread.
+        fun pass() = shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100))
+        fun offered(): List<String> = if (completion.isShowing) List(adapter.count) { i -> adapter.getItem(i).let { "${it.label}: ${it.desc}" } } else emptyList()
+        type("#include <Gla")
+        until { pass(); offered() == listOf("Glass.h: ") }
+        compose.runOnUiThread { completion.select(0) }
+        assertTrue(editor.text.toString().endsWith("#include <Glass.h"))
+        compose.runOnUiThread { editor.commitText(">\n    Glass oled;\nvoid show() {\n") }
+        // The editor takes two changes at once for pasting, and offers nothing then.
+        compose.runOnUiThread { pass() }
+        type("oled.dr")
+        until { pass(); offered().toSet() == setOf("drawText: void (int x, int y, const char *text)  +1", "drawPixel: void (int x, int y)") }
+        picture("light-completion")
+
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.waitForIdle()
+        tap("Fix indentation")
+        assertTrue(editor.text.toString(), editor.text.toString().endsWith("#include <Glass.h>\nGlass oled;\nvoid show() {\n  oled.dr"))
+        compose.runOnUiThread { editor.undo() }
+        assertTrue(editor.text.toString(), editor.text.toString().endsWith("    Glass oled;\nvoid show() {\noled.dr"))
     }
 
     @Test

@@ -96,7 +96,7 @@ fun definitionsIn(path: String, text: String): List<Definition> {
 private fun scoped(scopes: List<String?>, name: String) = (scopes.filterNotNull() + name).joinToString("::")
 
 /** The parenthesis of the arguments: the first one outside of template brackets, or -1. */
-private fun parenthesis(head: String): Int {
+internal fun parenthesis(head: String): Int {
     var depth = 0
     val operator = head.indexOf("operator")
     for (i in head.indices) when (head[i]) {
@@ -111,7 +111,7 @@ private fun inConstructorList(head: String, open: Int): Boolean =
     head.substring(closing(head, open).coerceAtMost(head.length - 1).coerceAtLeast(0) + 1).trimStart().let { it.startsWith(':') && !it.trimEnd().endsWith(')') }
 
 /** Where the bracket that opens at [open] closes, or the end. */
-private fun closing(code: String, open: Int): Int {
+internal fun closing(code: String, open: Int): Int {
     val opens = code[open]
     val closes = if (opens == '(') ')' else '}'
     var depth = 0
@@ -132,14 +132,18 @@ private val ACCESS = Regex("""public|private|protected""")
 private val SPACE = Regex("""\bnamespace\b|\bextern\s*$""")
 private val ENUM = Regex("""\benum\b""")
 private val TYPE = Regex("""\b(?:class|struct|union)\s+(\w+)\s*(?:final\s*)?(?::[^:].*)?$""", RegexOption.DOT_MATCHES_ALL)
-private val NAME = Regex("""((?:\w+\s*::\s*)*(?:~\s*\w+|operator\s*(?:\(\)|[^\s\w(]+|\w+)|\w+))\s*$""")
-private val BLANKS = Regex("""\s+""")
-private val NOT_NAMES = setOf("if", "for", "while", "switch", "return", "do", "else", "sizeof", "decltype")
+internal val NAME = Regex("""((?:\w+\s*::\s*)*(?:~\s*\w+|operator\s*(?:\(\)|[^\s\w(]+|\w+)|\w+))\s*$""")
+internal val BLANKS = Regex("""\s+""")
+internal val NOT_NAMES = setOf("if", "for", "while", "switch", "return", "do", "else", "sizeof", "decltype")
 
-/** [text] with comments, preprocessor lines and the insides of strings as blanks; line ends and offsets stay. */
-private fun blankOut(text: String): String {
+/**
+ * [text] with comments, preprocessor lines and the insides of strings as blanks; line ends and offsets stay. [blanked] gets
+ * the place of each.
+ */
+internal fun blankOut(text: String, blanked: MutableList<IntRange>? = null): String {
     val out = StringBuilder(text)
     fun blank(from: Int, to: Int) {
+        blanked?.add(from until minOf(to, text.length))
         for (i in from until minOf(to, text.length)) if (text[i] != '\n') out[i] = ' '
     }
     fun end(of: String, from: Int) = text.indexOf(of, from).let { if (it < 0) text.length else it }
