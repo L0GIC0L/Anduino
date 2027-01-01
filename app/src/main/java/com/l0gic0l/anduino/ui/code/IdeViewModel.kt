@@ -11,7 +11,13 @@ import com.l0gic0l.anduino.cli.Fqbn
 import com.l0gic0l.anduino.cli.LibraryExamples
 import com.l0gic0l.anduino.core.BuildActions
 import com.l0gic0l.anduino.core.JobScope
+import com.l0gic0l.anduino.core.Completion
 import com.l0gic0l.anduino.core.Definition
+import com.l0gic0l.anduino.core.HeaderIndex
+import com.l0gic0l.anduino.core.Symbol
+import com.l0gic0l.anduino.core.complete
+import com.l0gic0l.anduino.core.factsIn
+import com.l0gic0l.anduino.core.includeTyped
 import com.l0gic0l.anduino.core.Problem
 import com.l0gic0l.anduino.core.SearchHit
 import com.l0gic0l.anduino.core.definitionsIn
@@ -139,6 +145,20 @@ class IdeViewModel(private val c: AppContainer) : ViewModel() {
 
     /** The functions of every file, as far as it has any. */
     suspend fun definitions(): List<Definition> = withContext(Dispatchers.Default) { texts().flatMap { (path, text) -> definitionsIn(path, text) } }
+
+    private val headers = HeaderIndex {
+        HeaderIndex.places(File(c.sketches.sketchbook, "libraries"), c.env.packagesDir, prefs.fqbn.value)
+    }
+
+    /** What can follow [before], the current file up to the cursor. Reads the headers it needs, so not for the main thread. */
+    fun suggest(before: String): Completion {
+        includeTyped(before)?.let { typed ->
+            val found = headers.headers().filter { it.startsWith(typed, ignoreCase = true) && it != typed }
+            return Completion(found.map { Symbol(it, Symbol.Kind.HEADER) }, typed.length, isMember = true)
+        }
+        val own = texts().map { (_, text) -> factsIn(text) }
+        return complete(before, own, headers.load(own.flatMap { it.includes }.distinct(), _sketchDir.value))
+    }
 
     fun goTo(path: String, line: Int, column: Int = 1) = goTo(Problem(path, line, column, "", isError = false))
 

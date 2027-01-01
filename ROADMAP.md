@@ -5,6 +5,7 @@ something turns out to be slow, ugly or wrong on a real phone.
 
 ## Done
 
+- **0.11.0** Completion from the libraries a sketch includes and from the board's core, and "Fix indentation".
 - **0.10.0** Search in all files of a sketch, and a list of its functions.
 - **0.9.0** Back up the whole sketchbook to a file and restore it, share a sketch as a ZIP, open a ZIP.
 - **0.8.0** Upload to the Raspberry Pi Pico and other boards with an RP2040 or RP2350.
@@ -14,11 +15,10 @@ something turns out to be slow, ugly or wrong on a real phone.
 
 ## Next
 
-- **Code editing:** completion from the libraries a sketch includes, and formatting.
+- Faster ESP32 uploads, and "Erase all flash".
 
 ## Later
 
-- Faster ESP32 uploads, and "Erase all flash".
 - Upload to SAMD boards (Zero, MKR) and STM32.
 - Code intelligence with `clangd`: go to a definition, errors while typing.
 

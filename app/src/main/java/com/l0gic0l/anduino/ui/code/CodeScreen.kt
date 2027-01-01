@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.FormatIndentIncrease
 import androidx.compose.material.icons.automirrored.filled.NoteAdd
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Toc
@@ -225,6 +226,15 @@ fun CodeScreen(
                         DropdownMenuItem(text = { Text("Save") }, leadingIcon = { Icon(Icons.Default.Save, null) }, onClick = { menu = false; vm.saveAllAsync() })
                         DropdownMenuItem(text = { Text("New sketch") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.NoteAdd, null) }, onClick = { menu = false; dialog = CodeDialog.NewSketch })
                         DropdownMenuItem(text = { Text("Sketchbook & examples") }, leadingIcon = { Icon(Icons.Default.FolderOpen, null) }, onClick = { menu = false; onOpenSketchbook() })
+                        DropdownMenuItem(
+                            text = { Text("Fix indentation") },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.FormatIndentIncrease, null) },
+                            enabled = editor != null,
+                            onClick = {
+                                menu = false
+                                editor?.let { if (!fixIndentation(it.text, tabSize)) vm.message("The indentation is fine") }
+                            },
+                        )
                         HorizontalDivider()
                         DropdownMenuItem(text = { Text("Open sketch folder…") }, leadingIcon = { Icon(Icons.Default.DriveFolderUpload, null) }, onClick = { menu = false; openFolder.launch(null) })
                         HorizontalDivider()
@@ -343,6 +353,7 @@ fun CodeScreen(
                         wordWrap = wordWrap,
                         dark = dark,
                         onEdited = { currentFile?.let(vm::markDirty) },
+                        suggest = vm::suggest,
                         onEditorReady = { editor = it },
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                     )

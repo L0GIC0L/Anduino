@@ -10,7 +10,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.AndroidView
+import com.l0gic0l.anduino.core.Completion
 import com.l0gic0l.anduino.core.Problem
+import com.l0gic0l.anduino.core.indented
 import io.github.rosemoe.sora.event.ContentChangeEvent
 import io.github.rosemoe.sora.lang.diagnostic.DiagnosticDetail
 import io.github.rosemoe.sora.lang.diagnostic.DiagnosticProvider
@@ -52,8 +54,8 @@ object EditorSetup {
         initialized = true
     }
 
-    fun newLanguage(): TextMateLanguage =
-        TextMateLanguage.create("source.cpp", true).apply {
+    fun newLanguage(suggest: (String) -> Completion): TextMateLanguage =
+        SketchLanguage(suggest).apply {
             setCompleterKeywords(ARDUINO_KEYWORDS)
             tabSize = 2
         }
@@ -163,6 +165,28 @@ fun moveTo(editor: CodeEditor, problem: Problem) {
     editor.ensureSelectionVisible()
 }
 
+/** Indents all of [text] anew, as one step to undo. Only the ends of lines are touched. Returns whether anything changed. */
+fun fixIndentation(text: Content, tabSize: Int): Boolean {
+    val lines = List(text.lineCount) { text.getLineString(it) }
+    val tidy = indented(lines.joinToString("\n"), tabSize).split('\n')
+    if (tidy == lines) return false
+    text.beginBatchEdit()
+    try {
+        for ((i, line) in lines.withIndex()) {
+            val new = tidy[i]
+            if (new == line) continue
+            val kept = line.trim()
+            val end = if (kept.isEmpty()) line.length else line.trimEnd().length
+            if (end < line.length) text.delete(i, end, i, line.length)
+            val from = if (kept.isEmpty()) line.length else line.length - line.trimStart().length
+            text.replace(i, 0, i, minOf(from, text.getColumnCount(i)), new.takeWhile { it.isWhitespace() })
+        }
+    } finally {
+        text.endBatchEdit()
+    }
+    return true
+}
+
 /**
  * The sora-editor [CodeEditor] hosted in Compose. Each file has its own [Content]
  * instance (owned by the ViewModel), which the editor swaps in without losing undo.
@@ -175,11 +199,14 @@ fun CodeEditorView(
     wordWrap: Boolean,
     dark: Boolean,
     onEdited: () -> Unit,
+    /** What can follow the text up to the cursor; called on a thread of the editor. */
+    suggest: (String) -> Completion,
     onEditorReady: (CodeEditor?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val latestOnEdited by rememberUpdatedState(onEdited)
+    val latestSuggest by rememberUpdatedState(suggest)
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
@@ -187,7 +214,7 @@ fun CodeEditorView(
             CodeEditor(ctx).apply {
                 typefaceText = Typeface.MONOSPACE
                 typefaceLineNumber = Typeface.MONOSPACE
-                setEditorLanguage(EditorSetup.newLanguage())
+                setEditorLanguage(EditorSetup.newLanguage { latestSuggest(it) })
                 isLineNumberEnabled = true
                 setPinLineNumber(true)
                 setHighlightCurrentLine(true)
