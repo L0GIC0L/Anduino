@@ -20,6 +20,8 @@ import com.hoho.android.usbserial.driver.ProlificSerialDriver
 import com.hoho.android.usbserial.driver.UsbSerialDriver
 import com.hoho.android.usbserial.driver.UsbSerialPort
 import com.hoho.android.usbserial.driver.UsbSerialProber
+import com.l0gic0l.anduino.flash.DfuSe
+import com.l0gic0l.anduino.flash.DfuTransport
 import com.l0gic0l.anduino.flash.PicoBoot
 import com.l0gic0l.anduino.flash.PicoTransport
 import com.l0gic0l.anduino.flash.SerialTransport
@@ -87,12 +89,16 @@ class UsbPorts(private val context: Context) {
                 detail = "%04X:%04X · %s".format(d.vendorId, d.productId, d.deviceName.substringAfter("/dev/bus/usb/")),
                 hasPermission = usbManager.hasPermission(d),
             )
-        } + usbManager.deviceList.values.filter { PicoBoot.isBootLoader(it.vendorId, it.productId) }.map { d ->
+        } + usbManager.deviceList.values.filter { PicoBoot.isBootLoader(it.vendorId, it.productId) || DfuSe.isBootLoader(it.vendorId, it.productId) }.map { d ->
             UsbPortInfo(
                 deviceName = d.deviceName,
                 vendorId = d.vendorId,
                 productId = d.productId,
-                label = if (d.productId == PicoBoot.PRODUCT_RP2350) "RP2350 boot loader" else "RP2040 boot loader",
+                label = when (d.productId) {
+                    DfuSe.PRODUCT -> "STM32 boot loader"
+                    PicoBoot.PRODUCT_RP2350 -> "RP2350 boot loader"
+                    else -> "RP2040 boot loader"
+                },
                 detail = "%04X:%04X · ready for an upload".format(d.vendorId, d.productId),
                 hasPermission = usbManager.hasPermission(d),
             )
@@ -131,8 +137,8 @@ class UsbPorts(private val context: Context) {
         return withTimeoutOrNull(120_000) { deferred.await() } ?: false
     }
 
-    /** Opens [deviceName] at [baud], 8N1. */
-    suspend fun open(deviceName: String, baud: Int): UsbSerialTransport {
+    /** Opens [deviceName] at [baud] with 8 data bits and 1 stop bit, and with even parity if [evenParity] says so. */
+    suspend fun open(deviceName: String, baud: Int, evenParity: Boolean = false): UsbSerialTransport {
         val device = findDevice(deviceName) ?: throw IOException("USB device is no longer connected")
         if (!requestPermission(device)) throw IOException("USB permission denied")
         val driver = prober.probeDevice(device) ?: throw IOException("Not a supported USB serial device")
@@ -140,13 +146,13 @@ class UsbPorts(private val context: Context) {
         val port = driver.ports.first()
         try {
             port.open(connection)
-            port.setParameters(baud, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
+            port.setParameters(baud, 8, UsbSerialPort.STOPBITS_1, if (evenParity) UsbSerialPort.PARITY_EVEN else UsbSerialPort.PARITY_NONE)
         } catch (e: Exception) {
             runCatching { port.close() }
             throw IOException("Could not open serial port: ${e.message}", e)
         }
         refresh()
-        return UsbSerialTransport(port)
+        return UsbSerialTransport(port, if (evenParity) UsbSerialPort.PARITY_EVEN else UsbSerialPort.PARITY_NONE)
     }
 
     /** Opens the boot loader of a Raspberry Pi Pico or a like board. */
@@ -168,6 +174,22 @@ class UsbPorts(private val context: Context) {
         return UsbPicoTransport(connection, usbInterface, out, back, device.productId == PicoBoot.PRODUCT_RP2350)
     }
 
+    /** Opens the boot loader that STM32 chips have in their ROM. */
+    suspend fun openDfu(deviceName: String): UsbDfuTransport {
+        val device = findDevice(deviceName) ?: throw IOException("USB device is no longer connected")
+        if (!requestPermission(device)) throw IOException("USB permission denied")
+        // One alternate setting for each kind of memory, named after it.
+        val flash = (0 until device.interfaceCount).map(device::getInterface)
+            .firstOrNull { it.interfaceClass == DFU_CLASS && it.interfaceSubclass == 1 && it.name.orEmpty().startsWith("@Internal Flash") }
+            ?: throw IOException("The boot loader does not offer its flash")
+        val connection = usbManager.openDevice(device) ?: throw IOException("Could not open USB device")
+        if (!connection.claimInterface(flash, true) || !connection.setInterface(flash)) {
+            connection.close()
+            throw IOException("Another app is using the board")
+        }
+        return UsbDfuTransport(connection, flash)
+    }
+
     /**
      * Waits for a USB serial device that is not in [before] to appear (used after a
      * 1200 bps "touch" makes the board re-enumerate in bootloader mode).
@@ -187,6 +209,7 @@ class UsbPorts(private val context: Context) {
         else @Suppress("DEPRECATION") getParcelableExtra(UsbManager.EXTRA_DEVICE)
 
     companion object {
+        private const val DFU_CLASS = 0xFE
         private const val ACTION_PERMISSION = "com.l0gic0l.anduino.USB_PERMISSION"
     }
 }
@@ -227,8 +250,34 @@ class UsbPicoTransport(
     }
 }
 
+/** [DfuTransport] over Android's USB. */
+class UsbDfuTransport(private val connection: UsbDeviceConnection, private val usbInterface: UsbInterface) : DfuTransport {
+    override val layout: String = usbInterface.name.orEmpty()
+    override val transferSize: Int = DfuSe.transferSize(connection.rawDescriptors ?: ByteArray(0))
+
+    override fun send(request: Int, value: Int, data: ByteArray) {
+        if (connection.controlTransfer(0x21, request, value, usbInterface.id, data, data.size, TIMEOUT_MS) != data.size) throw IOException("USB transfer failed")
+    }
+
+    override fun receive(request: Int, value: Int, size: Int): ByteArray {
+        val data = ByteArray(size)
+        val n = connection.controlTransfer(0xA1, request, value, usbInterface.id, data, size, TIMEOUT_MS)
+        if (n < 0) throw IOException("USB transfer failed")
+        return data.copyOf(n)
+    }
+
+    fun close() {
+        runCatching { connection.releaseInterface(usbInterface) }
+        runCatching { connection.close() }
+    }
+
+    private companion object {
+        const val TIMEOUT_MS = 5000
+    }
+}
+
 /** [SerialTransport] over usb-serial-for-android. */
-class UsbSerialTransport(val port: UsbSerialPort) : SerialTransport {
+class UsbSerialTransport(val port: UsbSerialPort, private val parity: Int = UsbSerialPort.PARITY_NONE) : SerialTransport {
     override val usbVendorId: Int = port.device.vendorId
     override val usbProductId: Int = port.device.productId
     private val scratch = ByteArray(maxOf(port.readEndpoint?.maxPacketSize ?: 64, 64) * 8)
@@ -243,7 +292,7 @@ class UsbSerialTransport(val port: UsbSerialPort) : SerialTransport {
     override fun setRts(value: Boolean) = port.setRTS(value)
 
     override fun setBaudRate(baud: Int) =
-        port.setParameters(baud, 8, UsbSerialPort.STOPBITS_1, UsbSerialPort.PARITY_NONE)
+        port.setParameters(baud, 8, UsbSerialPort.STOPBITS_1, parity)
 
     override fun purgeInput() {
         try {

@@ -111,13 +111,14 @@ What comes next is in [ROADMAP.md](ROADMAP.md).
 | Debugger (OpenOCD + GDB) | Planned |
 | Upload: boards with a SAMD21 or SAMD51 (Zero through its native port, MKR, Nano 33 IoT, Adafruit, Seeed), over Arduino's SAM-BA boot loader | Done |
 | Upload: Raspberry Pi Pico and other RP2040 and RP2350 boards, over the boot loader's own USB interface (PICOBOOT) | Done |
-| Upload for STM32 | Planned — compile works; use "Export compiled binary" meanwhile |
+| Upload: STM32 boards (STM32duino), over the boot loader in their ROM: the upload methods "STM32CubeProgrammer (Serial)" and "(DFU)" | Done |
+| Upload for STM32 through an ST-Link, or the HID and Maple boot loaders | Not planned yet; use "Export compiled binary" meanwhile |
 
 Boards: **compiling** works for any core that publishes Linux ARM64 (aarch64) tools —
 the same requirement as running Arduino IDE 2 on a 64-bit Raspberry Pi. Arduino AVR and
 SAMD, ESP32, ESP8266, RP2040/RP2350 (Earle Philhower) and STM32duino all do.
-**Uploading** from the phone is implemented for the ESP32 family, the ESP8266 and the AVR
-boards of Arduino (see the table).
+**Uploading** from the phone is implemented for the ESP32 family, the ESP8266, the AVR
+and SAMD boards of Arduino, the Raspberry Pi Pico and STM32 boards (see the table).
 
 ## Getting the APK
 
