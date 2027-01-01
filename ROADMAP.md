@@ -5,6 +5,7 @@ something turns out to be slow, ugly or wrong on a real phone.
 
 ## Done
 
+- **0.12.0** Faster ESP32 uploads with Espressif's flasher stub, and "Erase all flash".
 - **0.11.0** Completion from the libraries a sketch includes and from the board's core, and "Fix indentation".
 - **0.10.0** Search in all files of a sketch, and a list of its functions.
 - **0.9.0** Back up the whole sketchbook to a file and restore it, share a sketch as a ZIP, open a ZIP.
@@ -15,11 +16,11 @@ something turns out to be slow, ugly or wrong on a real phone.
 
 ## Next
 
-- Faster ESP32 uploads, and "Erase all flash".
+- Upload to SAMD boards (Zero, MKR) and STM32.
 
 ## Later
 
-- Upload to SAMD boards (Zero, MKR) and STM32.
+- The flasher stub for the ESP8266 and the ESP32-P4 too.
 - Code intelligence with `clangd`: go to a definition, errors while typing.
 
 ## Maybe

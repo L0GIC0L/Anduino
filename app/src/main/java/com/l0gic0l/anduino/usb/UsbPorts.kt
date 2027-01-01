@@ -236,7 +236,7 @@ class UsbSerialTransport(val port: UsbSerialPort) : SerialTransport {
     override fun read(buf: ByteArray, timeoutMs: Int): Int =
         port.read(buf, timeoutMs.coerceAtLeast(1))
 
-    override fun write(data: ByteArray) = port.write(data, WRITE_TIMEOUT_MS)
+    override fun write(data: ByteArray) = port.write(data, WRITE_TIMEOUT_MS + data.size / 5)
 
     override fun setDtr(value: Boolean) = port.setDTR(value)
 
@@ -262,6 +262,7 @@ class UsbSerialTransport(val port: UsbSerialPort) : SerialTransport {
     }
 
     companion object {
+        /** Besides what the bytes take at 115200 baud. */
         const val WRITE_TIMEOUT_MS = 2000
     }
 }

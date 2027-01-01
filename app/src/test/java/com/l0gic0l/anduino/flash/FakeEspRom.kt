@@ -10,9 +10,19 @@ import java.util.zip.Inflater
  * Simulates an Espressif ROM bootloader on the other end of a serial line,
  * closely enough to exercise [EspLoader] end to end.
  */
-class FakeEspRom(private val chip: EspChip) : SerialTransport {
-    override val usbVendorId: Int? = 0x10C4 // CP2102
-    override val usbProductId: Int? = 0xEA60
+class FakeEspRom(
+    private val chip: EspChip,
+    override val usbVendorId: Int? = 0x10C4, // CP2102
+    override val usbProductId: Int? = 0xEA60,
+) : SerialTransport {
+    /** The flasher stub runs until the next reset. */
+    var stubRuns = false
+    var stubStarts = true
+    /** After this many blocks the stub falls silent. */
+    var stubDiesAfter = Int.MAX_VALUE
+    /** Commands that change something, as in the files made with esptool: op, size, checksum, first bytes. */
+    val trace = mutableListOf<String>()
+    private val writeSize get() = if (stubRuns) EspLoader.STUB_WRITE_SIZE else EspLoader.FLASH_WRITE_SIZE
 
     val flash = HashMap<Long, Byte>()
     val commandLog = mutableListOf<Int>()
@@ -45,7 +55,11 @@ class FakeEspRom(private val chip: EspChip) : SerialTransport {
     override fun setDtr(value: Boolean) {}
 
     override fun setRts(value: Boolean) {
-        if (rts && !value) resetPulses++
+        if (rts && !value) {
+            resetPulses++
+            stubRuns = false
+            spiAttached = false
+        }
         rts = value
     }
 
@@ -61,6 +75,7 @@ class FakeEspRom(private val chip: EspChip) : SerialTransport {
         val chk = bb.int
         val data = p.copyOfRange(8, 8 + len)
         commandLog += op
+        if (op in TRACED) trace += "%02x %d %x %s".format(op, len, chk, data.take(20).joinToString("") { "%02x".format(it) }).trim()
         when (op) {
             EspLoader.OP_SYNC -> repeat(8) { reply(op, 0x20120707, ok()) }
             EspLoader.OP_READ_REG -> {
@@ -80,6 +95,19 @@ class FakeEspRom(private val chip: EspChip) : SerialTransport {
                         .putInt(0).put(ByteArray(8)).putInt(id).putInt(0).array()
                     reply(op, 0, info + ok())
                 }
+            }
+            EspLoader.OP_MEM_BEGIN, EspLoader.OP_FLASH_DEFL_END -> reply(op, 0, ok())
+            EspLoader.OP_MEM_DATA -> reply(op, 0, if (EspLoader.checksum(data.copyOfRange(16, data.size)).toInt() == chk) ok() else byteArrayOf(1, 7, 0, 0))
+            EspLoader.OP_MEM_END -> {
+                reply(op, 0, ok())
+                stubRuns = stubStarts
+                spiAttached = stubStarts
+                if (stubStarts) Slip.encode("OHAI".toByteArray()).forEach { outgoing.addLast(it) }
+            }
+            EspLoader.OP_ERASE_FLASH -> {
+                check(stubRuns)
+                flash.clear()
+                reply(op, 0, ok())
             }
             EspLoader.OP_SPI_ATTACH -> { spiAttached = true; reply(op, 0, ok()) }
             EspLoader.OP_SPI_SET_PARAMS -> { flashSizeSet = u32(data, 4); reply(op, 0, ok()) }
@@ -106,6 +134,9 @@ class FakeEspRom(private val chip: EspChip) : SerialTransport {
                 check(spiAttached) { "flash not attached" }
                 beginParamSizes += data.size
                 deflOffset = u32(data, 12)
+                check(u32(data, 8).toInt() == writeSize)
+                // The ROM erases at once.
+                if (!stubRuns) for (i in 0 until u32(data, 0)) flash.remove(deflOffset + i)
                 deflBuffer = ByteArrayOutputStream()
                 deflExpectedSeq = 0
                 reply(op, 0, ok())
@@ -114,6 +145,7 @@ class FakeEspRom(private val chip: EspChip) : SerialTransport {
                 val size = u32(data, 0).toInt()
                 val seq = u32(data, 4).toInt()
                 val block = data.copyOfRange(16, 16 + size)
+                if (stubRuns && stubDiesAfter-- <= 0) return
                 if (seq != deflExpectedSeq || EspLoader.checksum(block).toInt() != chk) {
                     reply(op, 0, byteArrayOf(1, 7, 0, 0))
                 } else {
@@ -129,15 +161,15 @@ class FakeEspRom(private val chip: EspChip) : SerialTransport {
                 val addr = u32(data, 0)
                 val size = u32(data, 4).toInt()
                 val bytes = ByteArray(size) { flash[addr + it] ?: 0xFF.toByte() }
-                val hex = MessageDigest.getInstance("MD5").digest(bytes).joinToString("") { "%02x".format(it) }
-                reply(op, 0, hex.toByteArray(Charsets.US_ASCII) + ok())
+                val md5 = MessageDigest.getInstance("MD5").digest(bytes)
+                reply(op, 0, (if (stubRuns) md5 else md5.joinToString("") { "%02x".format(it) }.toByteArray(Charsets.US_ASCII)) + ok())
             }
             else -> reply(op, 0, byteArrayOf(1, 5, 0, 0))
         }
     }
 
-    /** ESP32-family ROMs send 4 status bytes, the ESP8266 two. */
-    private fun ok() = ByteArray(if (chip == EspChip.ESP8266) 2 else 4)
+    /** ESP32-family ROMs send 4 status bytes, the ESP8266 and the stub two. */
+    private fun ok() = ByteArray(if (chip == EspChip.ESP8266 || stubRuns) 2 else 4)
 
     private fun reply(op: Int, value: Long, body: ByteArray) {
         val header = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN)
@@ -160,4 +192,8 @@ class FakeEspRom(private val chip: EspChip) : SerialTransport {
     }
 
     private fun u32(b: ByteArray, off: Int) = EspLoader.u32(b, off)
+
+    private companion object {
+        val TRACED = setOf(0x05, 0x06, 0x07, 0x0B, 0x0D, 0x0F, 0x10, 0x11, 0x12, 0x13, 0xD0)
+    }
 }
