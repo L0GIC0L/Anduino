@@ -1,0 +1,1 @@
+Upload to boards with a SAMD21 or SAMD51: the Zero through its native port, the MKR family, the Nano 33 IoT, and those of Adafruit and Seeed. What is written is checked, and the boot loader is never touched. If a board does not answer, double-tap RESET and upload again.
